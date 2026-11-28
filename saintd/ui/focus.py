@@ -32,7 +32,7 @@ WELCOME = """\
 Choose a saint on **Home** (F1) — from the day's commemorations — or on the **Search** tab (F2),
 and everything known about them opens here:
 
-- the saint's **icon** (true pictures in Kitty, Ghostty and other graphics terminals),
+- the saint's **icon** in its gilded frame (a true picture where the terminal can show one, colour blocks elsewhere),
 - the **Life** from the Synaxarion, the Holy Trinity calendar, the Mystagogy Resource Center
   or the Russian Lives of the Saints,
 - the saint's **troparion and kontakion**,

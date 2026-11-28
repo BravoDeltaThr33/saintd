@@ -23,7 +23,7 @@ from . import art
 
 try:
     from PIL import Image, ImageChops, ImageDraw, ImageFilter
-except Exception:                       # pragma: no cover - Pillow comes with textual-image
+except Exception:                       # pragma: no cover - Pillow is a dependency
     Image = None
 
 ASSET = Path(__file__).with_name("assets") / "eagle.png"
@@ -172,8 +172,19 @@ def frames(w: int, h: int, bg, glow, levels: int = LEVELS) -> list:
     return [frame(w, h, bg, glow, i, levels) for i in range(levels)]
 
 
+FILL = (255, 204, 0)                    # the flag's yellow, the eagle's own colour
+
+
+def bold(pic, share: float = 0.55):
+    """The eagle for a picture made of coloured cells: its body filled in with its yellow,
+    for its black lines, too fine for the cells, would dull the yellow to olive."""
+    out = pic.copy()
+    out.paste(FILL, (0, 0), _eagle(pic.width, pic.height)[0].split()[3].point(lambda a: round(a * share)))
+    return out
+
+
 def available() -> bool:
     return Image is not None and ASSET.is_file()
 
 
-__all__ = ["LEVELS", "available", "frame", "frames"]
+__all__ = ["FILL", "LEVELS", "available", "bold", "frame", "frames"]

@@ -379,8 +379,8 @@ class VoicePicker(ModalScreen):
 
 
 class IconView(ModalScreen):
-    """The saint's icon as large as the window allows (in its gilded frame in Kitty,
-    Ghostty and Sixel terminals), with the troparion and kontakion beside it."""
+    """The saint's icon as large as the window allows (in its gilded frame wherever
+    pictures are shown), with the troparion and kontakion beside it."""
 
     BINDINGS = [Binding("escape", "dismiss", show=False), Binding(keys("v", "q"), "dismiss", show=False)]
 

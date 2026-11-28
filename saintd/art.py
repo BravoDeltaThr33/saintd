@@ -18,7 +18,7 @@ from pathlib import Path
 
 try:
     from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
-except Exception:                       # pragma: no cover - Pillow comes with textual-image
+except Exception:                       # pragma: no cover - Pillow is a dependency
     Image = None
 
 S = 3                                   # supersampling

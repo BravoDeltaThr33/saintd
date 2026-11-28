@@ -16,8 +16,8 @@ from textual.message import Message
 from textual.reactive import reactive
 from textual.widgets import Button, Static
 
-from .. import __version__, art, term
-from ..graphics import Emblem
+from .. import __version__, term
+from ..graphics import Emblem, emblem_shown
 from ..sources import civil_to_church
 from .common import MONTH_ABBR, glyphs, set_content
 
@@ -187,21 +187,20 @@ class TabRail(Vertical, can_focus=True):
         self.update_emblem()
 
     def update_emblem(self) -> None:
-        """The gilded double-headed eagle in terminals that show true images, the text head elsewhere."""
+        """The gilded double-headed eagle wherever pictures are shown (in colour blocks: with sextants),
+        the text head elsewhere."""
         mode = getattr(self.app, "graphics_mode", "off")
-        fancy = mode in ("kitty", "sixel") and art.available()
-        self.set_class(fancy, "-fancy")
+        self.set_class(emblem_shown(mode, self.app), "-fancy")
         em = self.query_one(Emblem)
         try:
             em.glow = _hex(self.app.current_theme.primary)
         except Exception:
             em.glow = None
         em.show(None, mode=mode)
-        em._sync_sixel()                    # Sixel: paint it again in the new colours
         em.refresh()
 
     def pulse(self, strength: float = 1.0) -> None:
-        """The light behind the eagle swells and fades (Kitty, Ghostty): a new tab is open."""
+        """The light behind the eagle swells and fades: a new tab is open."""
         try:
             self.query_one(Emblem).pulse(strength)
         except NoMatches:

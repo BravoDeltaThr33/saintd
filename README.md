@@ -7,10 +7,12 @@ like a page of the Synaxarion: the saint's **icon**, the **Life**, the **tropari
 from Wikipedia or OrthodoxWiki, feast days on the New and Old Calendars, and the saints who share them — and it can
 **read it all to you aloud**. Home is a full-screen **Church calendar dashboard**: the typikon sign of every day, the
 day's fast and readings with the Gospel's text, the saints, a saint of the day, and the feasts and fasts ahead.
-Everything is in English — Russian-calendar entries and non-English articles are translated. In terminals that show
-true images (Kitty, Ghostty and Sixel terminals) the icons stand in a gilded kiot and the double-headed eagle of the
-Church of Greece heads the tab column. On Windows it also comes as **saintd.exe**, a program that opens in a window
-of its own and looks as it does in Kitty and Ghostty, with nothing to install.
+Everything is in English — Russian-calendar entries and non-English articles are translated. saintd finds out what
+your terminal can draw and draws the best it can there: in terminals that show true images (Kitty, Ghostty, iTerm2,
+WezTerm, Konsole, foot, xterm and others) the icons stand in a gilded kiot and the double-headed eagle of the Church
+of Greece heads the tab column; elsewhere they are made of coloured blocks, as finely as the terminal allows. On
+Windows it also comes as **saintd.exe**, a program that opens in a window of its own and looks as it does in Kitty
+and Ghostty, with nothing to install.
 
 ```
 F1 Home  F2 Search  F3 Focus  F4 Settings  P listen  ? Help  / search box  Esc tab column  ^B build  ^Q quit
@@ -27,6 +29,32 @@ F1 Home  F2 Search  F3 Focus  F4 Settings  P listen  ? Help  / search box  Esc t
 All twelve colour schemes: [docs/themes.png](docs/themes.png)
 
 ---
+
+## What's new in 2.7
+
+- **The best pictures in every terminal.** saintd now finds out what your terminal can really draw, and draws there
+  as near as it can to the way Kitty and Ghostty show it:
+  - **iTerm2 inline images** in iTerm2, WezTerm, Konsole 22.08 and newer, mlterm, Warp, Tabby, mintty and VS Code
+    (with its setting `terminal.integrated.enableImages` on): true images in full colour.
+  - **Sixel** in foot, xterm (`xterm -ti vt340`), Contour, Windows Terminal 1.22 and newer and Konsole 22.04: true
+    images with 256 colours to each line of text, so the icons keep their shading.
+
+  In all of them the icons stand in the gilded kiot, the cross heads the hymns, and the eagle heads the tab column
+  and pulses when you switch tabs, as in Kitty and Ghostty. The pictures stay in place as you move around (no
+  flicker), and a new choice of pictures in Settings takes effect at once, without a restart.
+- **Kitty and Ghostty inside tmux** show true images too: saintd turns on tmux's `allow-passthrough` for its own pane
+  (tmux 3.3 and newer).
+- **Finer colour blocks.** Where the terminal draws the block sextants itself (GNOME Terminal, Tilix, Terminator, Xfce
+  Terminal, Ptyxis, Alacritty, ...), colour-block pictures have six parts to a character instead of two: the faces,
+  the kiot, the cross and the eagle keep their shape, and the eagle and its pulse appear there too. Other terminals
+  keep two parts to a character.
+- **Truer colours.** saintd uses 24-bit colour wherever the terminal has it, even when the environment does not say
+  so (over ssh, inside tmux). In terminals with 256 colours (Terminal.app before macOS 26, GNU screen) each colour is
+  the one of the 256 that looks nearest, so the browns, olives and plums of the earthy schemes no longer turn black
+  or bright.
+- **Settings → Display & Pictures** offers iTerm2 inline images, and the terminal report there (and
+  `saintd --terminal`) gives a tip where a setting or an update would bring better pictures.
+- **Fixes:** text colours in mlterm, and tmux no longer takes saintd's question to the terminal for a pane title.
 
 ## What's new in 2.6
 
@@ -125,7 +153,7 @@ cd saintd
 saintd
 ```
 
-Kitty and Ghostty show the icons as true pictures; Terminal.app shows them as colour blocks.
+Kitty, Ghostty, iTerm2 and WezTerm show the icons as true pictures; Terminal.app shows them as colour blocks.
 
 ### The Windows program (saintd.exe)
 
@@ -192,32 +220,40 @@ and settings are kept apart: delete them too with `rm -rf ~/.local/share/saintd 
 ## Pictures in your terminal
 
 saintd recognises the terminal *and its version* (from the environment and by asking the terminal itself: XTVERSION,
-the Kitty graphics query, the cell size and the device attributes) and picks the best pictures it can really show:
+the Kitty graphics query, the cell size and the device attributes) and picks the best pictures it can really show.
+Kitty and Ghostty are the measure; everywhere else saintd draws as near to them as the terminal allows:
 
 | Terminal | Pictures | Notes |
 |---|---|---|
-| **Kitty** 0.28+ (Linux, macOS) | True images (Kitty graphics) | Best quality |
-| **Ghostty** 1.0+ (Linux, macOS) | True images (Kitty graphics) | Best quality |
-| **saintd's own window** (`saintd.exe`, `saintd --window`) | True images (drawn as Kitty draws them) | Best quality, on Windows too |
-| WezTerm, foot, Konsole 22.04+, mlterm, xterm `-ti vt340`, iTerm2, Windows Terminal 1.22+ | True images (Sixel) | Detected from the terminal's answer |
-| GNOME Terminal, Xfce Terminal, Tilix, Alacritty, Terminal.app, the Windows console, others with 24-bit or 256 colours | Colour-block mosaic | Two pixels per character cell |
-| Inside tmux / screen | Colour-block mosaic | Multiplexers don't pass images on reliably |
+| **Kitty** 0.28+, **Ghostty** 1.0+ (Linux, macOS) | True images (Kitty graphics) | The measure: everything as it is meant to look |
+| **saintd's own window** (`saintd.exe`, `saintd --window`) | True images (drawn as Kitty draws them) | As in Kitty, on Windows too |
+| Kitty or Ghostty **inside tmux** 3.3+ | True images (Kitty graphics, through tmux) | saintd turns on `allow-passthrough` for its pane |
+| **iTerm2, WezTerm**, Konsole 22.08+, mlterm, Warp, Tabby, mintty, VS Code | True images (iTerm2 inline images) | Full colour. VS Code: turn on `terminal.integrated.enableImages` |
+| **foot**, xterm `-ti vt340`, Contour, **Windows Terminal** 1.22+, Konsole 22.04 | True images (Sixel) | 256 colours to each line of text |
+| GNOME Terminal, Tilix, Terminator, Xfce Terminal, Ptyxis (VTE 0.62+), Alacritty | Colour-block mosaic in sextants | Six parts to a character; the eagle and its pulse too |
+| Terminal.app, the Windows console, plain xterm, others with 24-bit or 256 colours | Colour-block mosaic in half blocks | Two parts to a character |
+| Other terminals inside tmux, screen or Zellij | Colour-block mosaic | Multiplexers pass these images on unreliably |
 | Linux console | Off | An ornamental frame with the saint's initial |
 
-With true images (Kitty, Ghostty, Sixel) the icons stand in a **gilded kiot** made to the shape of each icon, and a
-saint without a picture gets a **painted icon blank**: gold leaf, a halo with the initial, and the name inscribed.
-The three-bar cross heads the hymns in Focus and the troparion and kontakion in the icon view, like the headpiece of
-a page in a service book. **V** in Focus (or a click on the icon) shows the icon as large as the window allows, with
-the troparion and kontakion beside it.
+The same page in five terminals: [docs/terminals.png](docs/terminals.png)
+
+With true images the icons stand in a **gilded kiot** made to the shape of each icon, and a saint without a picture
+gets a **painted icon blank**: gold leaf, a halo with the initial, and the name inscribed. The three-bar cross heads
+the hymns in Focus and the troparion and kontakion in the icon view, like the headpiece of a page in a service book.
+**V** in Focus (or a click on the icon) shows the icon as large as the window allows, with the troparion and
+kontakion beside it. Colour blocks in sextants show the kiot, the blanks, the cross and the eagle too, in coarser
+grain; with half blocks the icons still stand in the kiot, and the cross and the eagle give way to lines of text.
 
 The **double-headed eagle** of the Church of Greece heads the tab column, painted for the size of your window (larger
-on tall terminals). In Kitty and Ghostty the light behind it pulses when you switch tabs (by **F1–F4**, the tab
-column, a click on a tab, **/**, or opening a saint, which takes you to Focus) and at nothing else; every step of the
-light is sent to the terminal once, so the pulse costs nothing while you work.
+on tall terminals). The light behind it pulses when you switch tabs (by **F1–F4**, the tab column, a click on a tab,
+**/**, or opening a saint, which takes you to Focus) and at nothing else. In Kitty and Ghostty every step of the light
+is sent to the terminal once, so the pulse costs nothing while you work; with iTerm2 images and Sixel each step is
+sent as it shows, while the eagle is small enough to send many times a second (a larger one stays still).
 
-You can choose yourself in **Settings → Display & Pictures** (Automatic, Kitty, Sixel, Colour blocks or Off), or for
-one run with `SAINTD_GRAPHICS=blocks saintd`. Icons are downloaded only when you open a saint (or it is Saint of the
-Day) and kept in `~/.cache/saintd/icons`; **Clear icon cache** in Settings empties it.
+You can choose yourself in **Settings → Display & Pictures** (Automatic, Kitty, iTerm2 inline images, Sixel, Colour
+blocks or Off), or for one run with `SAINTD_GRAPHICS=blocks saintd` (or `kitty`, `iterm`, `sixel`, `off`). Icons are
+downloaded only when you open a saint (or it is Saint of the Day) and kept in `~/.cache/saintd/icons`; **Clear icon
+cache** in Settings empties it.
 
 ```bash
 saintd --terminal      # what saintd knows about this terminal
@@ -467,8 +503,12 @@ followed too).
   starts until the directory is built; **Ctrl+B** tries at once. If only some downloads failed, the next start
   completes the directory.
 - **No pictures in Kitty or Ghostty** — run `saintd --terminal`. Kitty images need kitty 0.28 or newer (Ghostty 1.0 or
-  newer) and don't pass through tmux/screen; saintd then uses colour blocks. You can force a mode in Settings or with
-  `SAINTD_GRAPHICS=kitty saintd`.
+  newer). Inside tmux they need tmux 3.3 or newer with `allow-passthrough`, which saintd turns on for its own pane; if
+  that is refused, add `set -g allow-passthrough on` to `~/.tmux.conf`. They don't pass through screen or Zellij;
+  saintd then uses colour blocks. You can force a mode in Settings or with `SAINTD_GRAPHICS=kitty saintd`.
+- **Colour blocks where your terminal could show true images** — run `saintd --terminal`: its *Tip* lines say what
+  would help (an update, or in VS Code the setting `terminal.integrated.enableImages`). You can also choose iTerm2
+  inline images or Sixel yourself in Settings → Display & Pictures.
 - **Lookups are slow / "asked us to slow down"** — Wikimedia is rate-limiting. Add a contact in Settings → Network;
   saintd always honours Wikimedia's `Retry-After` and keeps going.
 - **"MyMemory daily free quota used up"** — add an e-mail in Settings → Translation, switch to Ollama, or wait a day.
@@ -507,7 +547,9 @@ saintd
 The code is in `saintd/`: `sources.py` (API clients), `sync.py` (building and Wikidata linking), `wikical.py`
 (Wikipedia's Orthodox calendar pages), `lives.py` (Mystagogy and Azbuka Very lives), `htc.py` (the Holy Trinity
 calendar), `owiki.py` (OrthodoxWiki), `icons.py` (finding and caching icons), `term.py` (terminal detection),
-`graphics.py` (Kitty, Sixel and colour-block pictures, the eagle's pulse), `system.py` (what differs between Linux,
+`graphics.py` (Kitty, iTerm2, Sixel and colour-block pictures, the eagle's pulse), `mosaic.py` (pictures of coloured
+text cells: sextants or half blocks), `palette.py` (the nearest of 256 colours by eye, and colour sequences for
+mlterm), `system.py` (what differs between Linux,
 macOS and Windows), `art.py` (the kiot, icon blanks and
 the cross headpiece), `eagle.py` (the double-headed eagle and its steps of light), `assets/` (the pictures of the
 eagle and the kiot), `wdsaints.py` (Orthodox saints from Wikidata),
