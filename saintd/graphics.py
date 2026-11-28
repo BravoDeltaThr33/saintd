@@ -1,10 +1,26 @@
-"""Drawing saint icons in the terminal.
+"""Pictures in the terminal: the saints' icons, the double-headed eagle at the head
+of the tab column and the cross above the hymns.
 
-* Kitty graphics (Kitty, Ghostty): the picture is sent to the terminal once and
-  shown through Unicode placeholder cells, so it scrolls and clips like text.
-* Sixel (WezTerm, foot, Konsole, xterm ...): through textual-image's Sixel widget.
-* Colour blocks: two pixels per cell with the upper-half block, in truecolor.
-* Off: an ornamental frame with the saint's initial.
+Kitty and Ghostty are the measure; every other terminal gets the nearest its own
+way of drawing allows (term.py finds out which that is):
+
+* ``kitty``  — Kitty graphics (Kitty, Ghostty, saintd's own window; also through
+  tmux). Each picture is sent to the terminal once and shown through Unicode
+  placeholder cells, so it scrolls and clips like text; the eagle's light pulses
+  by switching between pictures the terminal already holds.
+* ``iterm``  — iTerm2 inline images (iTerm2, WezTerm, Konsole, mlterm, VS Code, mintty).
+* ``sixel``  — Sixel graphics (foot, xterm, Contour, Windows Terminal, ...).
+  For these two the picture is cut into one strip for each line of cells and drawn
+  over the text after Textual has written its update of the screen. A line of a
+  picture that is still on the screen as it was drawn is left out of the update
+  (writing it would wipe the picture, and drawing it again would make it blink); a
+  line the update does write gets its strip again. The eagle's light pulses by
+  sending each step again: in one piece with Sixel, which a terminal shows only once
+  all of it has come.
+* ``blocks`` — mosaics of coloured cells: sextants, six parts a cell, where the
+  terminal draws them itself; half blocks, two parts a cell, elsewhere. The gilded
+  frames, the eagle and its pulse are drawn as in Kitty, only coarser.
+* ``off``    — an ornamental frame with the saint's initial.
 """
 
 from __future__ import annotations
@@ -13,44 +29,63 @@ import base64
 import io
 import itertools
 import random
+import re
 import sys
 import threading
 import time
+import weakref
 from pathlib import Path
 
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.segment import Segment
 from rich.style import Style
 from rich.text import Text
+from textual.geometry import Region
 from textual.widget import Widget
 
-from . import art, eagle, term
+from . import art, eagle, mosaic, term
+from .system import WINDOWS
 
-try:                                    # Pillow comes with textual-image
+try:                                    # Pillow: a dependency of saintd
     from PIL import Image as PILImage
 except Exception:                       # pragma: no cover - images are optional
     PILImage = None
 
-_SixelWidget = None                     # textual_image.widget.sixel.Image, when usable
+try:                                    # the screen updates Textual writes to the terminal
+    from textual._compositor import ChopsUpdate, CompositorUpdate, LayoutUpdate
+    from textual.strip import Strip
+except Exception:                       # pragma: no cover - a Textual without them: no Sixel or iTerm2 pictures
+    ChopsUpdate = CompositorUpdate = LayoutUpdate = Strip = None
+
+PICTURE_MODES = ("kitty", "iterm", "sixel", "blocks")
+OVERLAY_MODES = ("iterm", "sixel")      # drawn over the text after each update of the screen
 
 
 def prepare(mode: str) -> str:
-    """Call before the interface starts. Sixel needs textual-image to measure
-    the terminal while it can still be asked; returns the mode that will work."""
-    global _SixelWidget
-    if mode == "sixel":
-        try:
-            from textual_image.widget.sixel import Image as SixelImage   # queries the terminal on import
-            _SixelWidget = SixelImage
-        except Exception:
-            return "blocks"
-    if mode in ("kitty", "sixel", "blocks") and PILImage is None:
+    """The mode that will work for the one asked for (before the interface starts, or when
+    Settings change it)."""
+    if mode in PICTURE_MODES and PILImage is None:
         return "off"
+    if mode in OVERLAY_MODES and (CompositorUpdate is None or (mode == "sixel" and not term.current().cell_px[0])):
+        return "blocks"                 # Sixel needs the size of a cell in pixels
     return mode
 
 
-def sixel_ready() -> bool:
-    return _SixelWidget is not None
+def fine_blocks(app=None) -> bool:
+    """Colour-block pictures in sextants (six parts a cell) rather than half blocks."""
+    try:
+        if app is not None and app.ctx.cfg["glyphs"] == "ascii":
+            return False
+    except Exception:
+        pass
+    return term.current().sextants
+
+
+def emblem_shown(mode: str, app=None) -> bool:
+    """The eagle heads the tab column (rather than its line of text) in this mode."""
+    if mode not in PICTURE_MODES or not (art.available() and eagle.available()):
+        return False
+    return mode != "blocks" or fine_blocks(app)
 
 
 # ---------------------------------------------------------------- image loading
@@ -102,29 +137,23 @@ def _flatten(im, bg: tuple[int, int, int]):
     return im.convert("RGB") if im.mode != "RGB" else im
 
 
-# ---------------------------------------------------------------- colour blocks
+def _fitted(im, wpx: int, hpx: int, bg):
+    """The picture as large as it goes, undistorted, in the middle of wpx x hpx pixels of bg."""
+    src = _flatten(im, bg)
+    sc = min(wpx / src.width, hpx / src.height)
+    pic = src.resize((max(1, round(src.width * sc)), max(1, round(src.height * sc))), PILImage.LANCZOS)
+    canvas = PILImage.new("RGB", (wpx, hpx), bg)
+    canvas.paste(pic, ((wpx - pic.width) // 2, (hpx - pic.height) // 2))
+    return canvas
 
-class HalfBlocks:
-    """Rich renderable: the picture as upper-half blocks, two pixels per cell."""
 
-    def __init__(self, im, cols: int, rows: int, bg: tuple[int, int, int] = (0, 0, 0)) -> None:
-        self.cols, self.rows = cols, rows
-        small = _flatten(im, bg).resize((cols, rows * 2), PILImage.LANCZOS)
-        px = small.load()
-        self.lines: list[list[Segment]] = []
-        for y in range(rows):
-            line = []
-            for x in range(cols):
-                t, b = px[x, 2 * y], px[x, 2 * y + 1]
-                line.append(Segment("▀", Style(color=f"rgb({t[0]},{t[1]},{t[2]})",
-                                                    bgcolor=f"rgb({b[0]},{b[1]},{b[2]})")))
-            self.lines.append(line)
+def _cell_px() -> tuple[int, int]:
+    cw, ch = term.current().cell_px
+    return (cw, ch) if cw and ch else (10, 20)
 
-    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
-        for i, line in enumerate(self.lines):
-            yield from line
-            if i < len(self.lines) - 1:
-                yield Segment.line()
+
+def _blank(w: int, h: int) -> Text:
+    return Text(" " * w + ("\n" + " " * w) * (h - 1)) if w > 0 and h > 0 else Text("")
 
 
 # ---------------------------------------------------------------- kitty graphics
@@ -169,6 +198,11 @@ def _tgp(**kw) -> str:
     return f"\x1b_G{ctrl}{';' + payload if payload else ''}\x1b\\"
 
 
+def _kitty_out(write, data: str) -> None:
+    """Kitty graphics commands to the terminal; inside tmux, passed through it."""
+    write(term.tmux_wrap(data) if term.current().passthrough else data)
+
+
 class KittyImage:
     """Rich renderable: placeholder cells for an image held by the terminal."""
 
@@ -206,7 +240,7 @@ def kitty_send(write, key: tuple, im, cols: int, rows: int, cell_px: tuple[int, 
         else:
             out.append(_tgp(m=1 if data else 0, q=2, payload=chunk))
     out.append(_tgp(a="p", U=1, i=image_id, c=cols, r=rows, q=2))
-    write("".join(out))
+    _kitty_out(write, "".join(out))
     _sent[key] = image_id
     return image_id
 
@@ -214,22 +248,227 @@ def kitty_send(write, key: tuple, im, cols: int, rows: int, cell_px: tuple[int, 
 def kitty_forget_all(write) -> None:
     for image_id in set(_sent.values()):
         try:
-            write(_tgp(a="d", d="I", i=image_id, q=2))
+            _kitty_out(write, _tgp(a="d", d="I", i=image_id, q=2))
         except Exception:
             pass
     _sent.clear()
 
 
+# ---------------------------------------------------------------- Sixel and iTerm2 strips
+
+_SIXEL_CHARS = bytes(range(63, 127)) + bytes(192)       # six pixels (0-63) -> "?" ... "~"
+_SIXEL_RUN = re.compile(rb"(.)\1{3,}")
+
+
+def _sixel_run(m) -> bytes:
+    return b"!%d%c" % (len(m.group(0)), m.group(1)[0])
+
+
+def sixel(im, colours: int = 256) -> str:
+    """The picture as Sixel graphics, in up to 256 colours of its own.
+
+    Every colour is defined before the picture starts (xterm draws a colour defined
+    in the middle of a picture wrongly), the pixels it does not set are left as they
+    are, and no line feed follows the last band of six rows: the picture takes no
+    more room than its own."""
+    im = im.convert("RGB")
+    w, h = im.size
+    q = im.quantize(colors=colours, method=PILImage.Quantize.MEDIANCUT)       # smooth light, no rings
+    pal = q.getpalette() or []
+    data = q.tobytes()
+    out = [b'\x1bP0;1;0q"1;1;%d;%d' % (w, h)]
+    for c in sorted(set(data)):
+        r, g, b = pal[3 * c:3 * c + 3]
+        out.append(b"#%d;2;%d;%d;%d" % (c, (r * 100 + 127) // 255, (g * 100 + 127) // 255, (b * 100 + 127) // 255))
+    for top in range(0, h, 6):
+        masks: dict[int, bytearray] = {}
+        for k in range(min(6, h - top)):
+            bit = 1 << k
+            for x, c in enumerate(data[(top + k) * w:(top + k + 1) * w]):
+                m = masks.get(c)
+                if m is None:
+                    m = masks[c] = bytearray(w)
+                m[x] |= bit
+        first = True
+        for c, m in masks.items():
+            six = bytes(m).translate(_SIXEL_CHARS).rstrip(b"?")
+            if six:
+                out.append(b"#%d" % c if first else b"$#%d" % c)
+                out.append(_SIXEL_RUN.sub(_sixel_run, six))
+                first = False
+        if top + 6 < h:
+            out.append(b"-")
+    out.append(b"\x1b\\")
+    return b"".join(out).decode("ascii")
+
+
+def iterm_image(im, cols: int, rows: int = 1) -> str:
+    """The picture as an iTerm2 inline image filling cols x rows cells, the cursor left where it was."""
+    buf = io.BytesIO()
+    im.convert("RGB").save(buf, format="JPEG", quality=90, subsampling=0)
+    data = buf.getvalue()
+    return (f"\x1b]1337;File=inline=1;size={len(data)};width={cols};height={rows};preserveAspectRatio=0;"
+            f"doNotMoveCursor=1:{base64.standard_b64encode(data).decode('ascii')}\x07")
+
+
+class Strips:
+    """A picture cut into one strip for each line of cells, each ready for the terminal.
+
+    With whole, a Sixel picture also comes in one piece: terminals show a Sixel picture
+    only once all of it has come, so a step of the eagle's light sent in one piece shows
+    all at once, where strips would show it line by line."""
+
+    def __init__(self, key, pic, cols: int, rows: int, mode: str, cell_px: tuple[int, int],
+                 whole: bool = False) -> None:
+        cw, ch = cell_px
+        if pic.size != (cols * cw, rows * ch):
+            pic = pic.resize((cols * cw, rows * ch), PILImage.LANCZOS)
+        self.key, self.cols, self.rows, self.mode, self.ch = key, cols, rows, mode, ch
+        self.parts = [pic.crop((0, r * ch, cols * cw, (r + 1) * ch)) for r in range(rows)]
+        self.data = [sixel(p) if mode == "sixel" else iterm_image(p, cols) for p in self.parts]
+        self.size = sum(map(len, self.data))
+        self.whole = sixel(pic) if whole and mode == "sixel" else ""
+        self._short: dict[int, str] = {}
+
+    def row(self, i: int, last_but_one: bool = False) -> str:
+        """Line i of the picture. On the last line but one of the screen a Sixel strip is cut
+        to whole bands of six rows: some terminals take the band that spills into the last
+        line for a picture reaching it, and scroll the screen."""
+        if not (last_but_one and self.mode == "sixel" and self.ch % 6):
+            return self.data[i]
+        if i not in self._short:
+            part = self.parts[i]
+            self._short[i] = sixel(part.crop((0, 0, part.width, self.ch // 6 * 6))) if self.ch >= 6 else ""
+        return self._short[i]
+
+
+_overlaid: "weakref.WeakSet[SaintIcon]" = weakref.WeakSet()       # widgets holding strips to draw
+
+
+def with_pictures(app, update):
+    """Textual's update of the screen, with the Sixel or iTerm2 pictures drawn over it
+    (SaintDirectoryApp._display hands every update through here)."""
+    if CompositorUpdate is None or not _overlaid or not isinstance(update, CompositorUpdate):
+        return update
+    return _WithPictures(update, app)
+
+
+if CompositorUpdate is not None:
+    class _WithPictures(CompositorUpdate):
+        def __init__(self, inner, app) -> None:
+            self.inner, self.app = inner, app
+
+        def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+            yield from self.inner.__rich_console__(console, options)
+
+        def render_segments(self, console: Console) -> str:
+            try:
+                pictures = _overlay(self.app, self.inner)      # first: it may leave cells out of the update
+            except Exception:
+                pictures = ""
+            return self.inner.render_segments(console) + pictures
+
+
+def _overlay(app, update) -> str:
+    """The strips of every picture on a line this update writes. Where a picture is still on
+    the screen as it was drawn, the update leaves its cells alone instead: writing them would
+    wipe the picture, and drawing it again would make it blink."""
+    touched = None                                  # a full update: every line
+    if ChopsUpdate is not None and isinstance(update, ChopsUpdate):
+        touched = _written(update.spans)
+    screen, height = app.screen, app.size.height
+    return "".join(row for widget in list(_overlaid)
+                   for row in widget._overlay_rows(screen, height, touched, update))
+
+
+def forget_drawn() -> None:
+    """The terminal no longer shows what was drawn on it (saintd was suspended): every
+    Sixel and iTerm2 picture is drawn afresh with the next update."""
+    for widget in list(_overlaid):
+        widget._shown.clear()
+
+
+def _leave_out(update, x: int, y: int, width: int) -> bool:
+    """Take the cells x .. x + width of line y (one piece of the line between two edges of
+    widgets) out of a screen update. False where that cannot be done."""
+    try:
+        if ChopsUpdate is not None and isinstance(update, ChopsUpdate):
+            line = update.chops[y]
+            if x not in line:
+                return False
+            line[x] = None                          # a piece Textual skips
+            return True
+        if LayoutUpdate is not None and isinstance(update, LayoutUpdate):
+            i = y - update.region.y
+            pieces = getattr(update.strips[i], "mapping", None)       # offset -> strip, in order
+            if pieces is None or x not in pieces:
+                return False
+            pieces = dict(pieces)
+            pieces[x] = Strip([Segment(f"\x1b[{width}C")], width)      # move past the cells
+            update.strips[i] = pieces.values()      # still a view of a mapping: another picture may follow
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _written(span_list):
+    """For a partial update: does it write anything of line y between columns a and b?"""
+    spans: dict[int, list[tuple[int, int]]] = {}
+    for y, x1, x2 in span_list:
+        spans.setdefault(y, []).append((x1, x2))
+    return lambda y, a, b: any(x1 < b and a < x2 for x1, x2 in spans.get(y, ()))
+
+
+def _repaint(screen, cells: list[tuple[int, int, int]]) -> list[str]:
+    """What Textual last drew in these places (x, y, width), drawn again: where a terminal
+    cleared more than a picture's own cells."""
+    out = []
+    width = screen.size.width
+    console = screen.app.console
+    for x, y, w in cells:
+        while w > 0 and x < width:
+            try:
+                widget, region = screen.get_widget_at(x, y)
+                n = max(1, min(w, region.right - x))
+                strip = widget.render_lines(Region(x - region.x, y - region.y, n, 1))[0]
+                out.append(f"\x1b[{y + 1};{x + 1}H" + strip.crop(0, n).render(console))
+            except Exception:
+                n = 1
+            x, w = x + n, w - n
+    return out
+
+
+def _draw_now(widget: "SaintIcon") -> None:
+    """Draw a widget's strips at once (a step of the eagle's light), outside Textual's updates."""
+    try:
+        app = widget.app
+        driver = app._driver
+        if driver is None or app.is_headless:
+            return
+        rows = widget._overlay_rows(app.screen, app.size.height, None)
+        if not rows:
+            return
+        x, y = app.screen.outer_size.clamp_offset(app.cursor_position)
+        data = "".join(rows) + f"\x1b[{y + 1};{x + 1}H"
+        if getattr(app, "_sync_available", False):
+            data = "\x1b[?2026h" + data + "\x1b[?2026l"
+        step = 8192 if WINDOWS else len(data)       # as Textual writes on Windows
+        for i in range(0, len(data), step):
+            driver.write(data[i:i + step])
+    except Exception:
+        pass
+
+
 # ---------------------------------------------------------------- the widget
 
 class SaintIcon(Widget):
-    """An icon of a saint, drawn the best way the terminal allows. In terminals
-    that show true images it stands in a gilded arched frame, and a saint
-    without a picture gets a painted icon blank (gold leaf, halo, initial)."""
+    """An icon of a saint, drawn the best way the terminal allows. Where pictures can be
+    shown it stands in a gilded arched frame, and a saint without a picture gets a
+    painted icon blank (gold leaf, halo, initial)."""
 
     DEFAULT_CSS = """
     SaintIcon { width: 24; height: 14; }
-    SaintIcon > .sixel { width: 100%; height: 100%; }
     """
 
     def __init__(self, *, id: str | None = None, classes: str | None = None, framed: bool = True) -> None:
@@ -239,10 +478,12 @@ class SaintIcon(Widget):
         self.label = ""
         self.mode = "off"
         self.framed = framed
-        self._sixel_child = None
-        self._sixel_key = None
-        self._ready: dict[tuple, object] = {}      # pictures painted in the background, waiting to be sent
+        self._ready: dict[tuple, object] = {}      # pictures painted in the background (Kitty: to send; blocks: mosaics)
         self._painting: set[tuple] = set()
+        self._strips: Strips | None = None          # Sixel, iTerm2: the picture shown
+        self._wanted = None                         # ... and the one being made
+        self._shown: dict[int, tuple] = {}          # line of the screen -> the strip on it, still in place
+        self._shown_at = None                       # (region, size of the screen) where they were drawn
 
     # -- state
     def show(self, path: Path | None, initial: str = "", mode: str | None = None, label: str | None = None) -> None:
@@ -253,18 +494,23 @@ class SaintIcon(Widget):
             self.initial = initial
         if label is not None:
             self.label = label
-        if mode is not None:
+        if mode is not None and mode != self.mode:
             self.mode = mode
+            self._mode_changed()
         if changed:
-            self._sync_sixel()
             self.refresh(layout=True)
 
     def set_mode(self, mode: str) -> None:
         self.show(self.path, mode=mode)
 
+    def _mode_changed(self) -> None:
+        self._ready.clear()
+        if self.mode not in OVERLAY_MODES:
+            self._drop_strips()
+
     def fancy(self) -> bool:
-        """True images with the painted frame (Kitty, Ghostty, Sixel)."""
-        return self.framed and self.mode in ("kitty", "sixel") and art.available()
+        """The painted frame (and icon blanks): wherever pictures are shown."""
+        return self.framed and self.mode in PICTURE_MODES and art.available()
 
     def picture_key(self) -> tuple:
         im_path = str(self.path) if self.path and load(self.path) is not None else ""
@@ -283,62 +529,188 @@ class SaintIcon(Widget):
             return art.icon_blank(self.initial, wpx, hpx, bg, self.label)
         return im
 
-    def _paint_later(self, key: tuple, w: int, h: int, bg) -> None:
+    def _box_picture(self, w: int, h: int, bg):
+        """The picture filling the whole box of w x h cells (Sixel, iTerm2, colour blocks)."""
+        cw, ch = _cell_px()
+        pic = self.picture(w * cw, h * ch, bg)
+        if pic is None:
+            return None
+        if self.fancy():
+            return pic
+        return _fitted(pic, w * cw, h * ch, bg)
+
+    def _later(self, key: tuple, make, done) -> None:
+        """make() in the background, then done(result) in the interface's own thread."""
         if key in self._painting:
             return
         self._painting.add(key)
-        cw, ch = self._cell_px()
 
         def run() -> None:
             try:
-                pic = self.picture(w * cw, h * ch, bg)
+                result = make()
             except Exception:
-                pic = None
+                result = None
 
-            def done() -> None:
+            def finish() -> None:
                 self._painting.discard(key)
-                if pic is not None:
-                    if len(self._ready) > 6:
-                        self._ready.clear()
-                    self._ready[key] = pic
-                    self.refresh()
+                done(result)
             try:
-                self.app.call_from_thread(done)
+                self.app.call_from_thread(finish)
             except Exception:
-                pass
+                self._painting.discard(key)
         threading.Thread(target=run, name="saintd-paint", daemon=True).start()
 
-    def _cell_px(self) -> tuple[int, int]:
-        cw, ch = term.current().cell_px
-        return (cw, ch) if cw and ch else (10, 20)
+    def _keep(self, key: tuple, value) -> None:
+        if value is not None:
+            if len(self._ready) > 6:
+                self._ready.clear()
+            self._ready[key] = value
+            self.refresh()
 
-    def _sync_sixel(self) -> None:
-        if not self.is_mounted:
-            return                      # done in on_mount
-        w, h = self.content_size.width, self.content_size.height
-        want = self.mode == "sixel" and _SixelWidget is not None and w > 1 and h > 1 and (
-            self.fancy() or (self.path is not None and load(self.path) is not None))
-        key = (self.picture_key(), w, h, self._bg()) if want else None
-        if key == self._sixel_key and (self._sixel_child is not None) == bool(want):
+    # -- Sixel and iTerm2: strips drawn over the text
+    def _drop_strips(self) -> None:
+        self._strips = None
+        self._wanted = None
+        self._unlist()
+
+    def _unlist(self) -> None:
+        """Nothing of this picture is drawn over the text any more."""
+        _overlaid.discard(self)
+        self._shown.clear()
+        self._shown_at = None
+
+    def _lose(self, touched) -> None:
+        """An update writes over these lines of the picture (all when touched is None):
+        they show it no more."""
+        if touched is None or self._shown_at is None:
+            self._shown.clear()
             return
-        self._sixel_key = key
-        if self._sixel_child is not None:
-            self._sixel_child.remove()
-            self._sixel_child = None
-        if want:
-            cw, ch = self._cell_px()
-            pic = self.picture(w * cw, h * ch, self._bg())
-            if pic is not None:
-                self._sixel_child = _SixelWidget(pic, classes="sixel")
-                self.mount(self._sixel_child)
+        region = self._shown_at[0]
+        for y in [y for y in self._shown if touched(y, region.x, region.right)]:
+            del self._shown[y]
 
-    def on_mount(self) -> None:
-        if self.mode == "sixel":
-            self.call_after_refresh(self._sync_sixel)
+    def _overlay_strips(self) -> Strips | None:
+        return self._strips
 
-    def on_resize(self) -> None:
-        if self.mode == "sixel":
-            self._sync_sixel()
+    def _want_strips(self, key: tuple, w: int, h: int, bg, make) -> None:
+        """Make the strips for key in the background; the picture shown stays until they are ready."""
+        held = self._strips
+        if held is not None and held.key == key:
+            _overlaid.add(self)
+            return
+        if held is not None and (held.cols, held.rows) != (w, h):
+            self._drop_strips()                     # the old picture no longer fits the box
+        if self._wanted == key:
+            return
+        self._wanted = key
+        mode, cell = self.mode, _cell_px()
+
+        def made() -> Strips | None:
+            pic = make()
+            return Strips(key, pic, w, h, mode, cell) if pic is not None else None
+
+        def done(strips: Strips | None) -> None:
+            if self._wanted != key or self.mode != mode:
+                return                              # asked for something else meanwhile
+            self._wanted = None
+            if strips is None:
+                self._drop_strips()
+                return
+            self._strips = strips
+            _overlaid.add(self)
+            self.refresh()
+        self._later(("strips", key), made, done)
+
+    def _overlay_rows(self, screen, height: int, touched, update=None) -> list[str]:
+        """What to send for this picture after an update of the screen: the strips of the lines
+        of it that the update writes (all when touched is None) and that show nothing over it.
+        A line still showing the strip it needs is left out of the update instead, so the
+        picture stays in place rather than blink. With no update (a step of the eagle's
+        light), the lines whose strip changes. A picture drawn whole goes in one piece where
+        it has one (a Sixel picture shows only once all of it has come)."""
+        strips = self._overlay_strips()
+        geo = None
+        if strips is not None and self.mode in OVERLAY_MODES:
+            try:
+                if self.is_attached and self.screen is screen and self.display:
+                    geo = screen.find_widget(self)
+            except Exception:
+                geo = None
+        if geo is not None:
+            region = geo.region
+            vis = region.intersection(geo.clip)
+            if (region.width, region.height) != (strips.cols, strips.rows) or vis.width != region.width \
+                    or not vis.height:
+                geo = None
+        if geo is None:
+            if update is not None:
+                self._lose(touched)
+            return []
+        place = (region, screen.size)
+        if self._shown_at != place:                 # moved, or the screen changed size: drawn afresh
+            self._shown.clear()
+            self._shown_at = place
+        try:
+            cuts = screen._compositor.cuts
+        except Exception:
+            cuts = None
+        x, right = region.x, region.right
+
+        def clear(y: int) -> bool:
+            if y >= height - 1:                     # never the last line: a picture there scrolls the screen
+                return False
+            if cuts is not None and y < len(cuts) and any(x < c < right for c in cuts[y]):
+                return False                        # something lies over part of this line
+            try:
+                return screen.get_widget_at(x, y)[0] is self
+            except Exception:
+                return False
+
+        def strip_of(y: int) -> tuple:
+            return (strips, y - region.y, y == height - 2)
+
+        lines = range(vis.y, vis.bottom)
+        free = [y for y in lines if clear(y)]
+        spill = term.current().family == "konsole"  # Konsole clears a cell more (and under Sixel, a line more)
+        if update is None:
+            draw = [y for y in free if self._shown.get(y) != strip_of(y)]
+        else:
+            keep = not (spill and self.mode == "sixel")
+            free_set = set(free)
+            draw = []
+            for y in lines:
+                if touched is not None and not touched(y, x, right):
+                    continue                        # the update leaves this line alone
+                if y in free_set and keep and y in self._shown and _leave_out(update, x, y, region.width):
+                    if self._shown[y] != strip_of(y):
+                        draw.append(y)              # a new strip over the old one
+                    continue
+                self._shown.pop(y, None)            # the update wipes it
+                if y in free_set:
+                    draw.append(y)
+            if spill and self.mode == "sixel" and draw:
+                draw = [y for y in free if y >= draw[0]]        # each strip clears the line under it
+        out = []
+        if not draw:
+            return out
+        if strips.whole and draw == list(range(region.y, region.bottom)) and draw[-1] < height - 2:
+            out.append(f"\x1b[{region.y + 1};{x + 1}H{strips.whole}")
+            drawn = draw
+        else:
+            drawn = []
+            for y in draw:
+                data = strips.row(y - region.y, last_but_one=y == height - 2)
+                if data:
+                    out.append(f"\x1b[{y + 1};{x + 1}H{data}")
+                    drawn.append(y)
+        for y in drawn:
+            self._shown[y] = strip_of(y)
+        if spill and drawn:
+            out.extend(_repaint(screen, [(right, y, 1) for y in drawn]))
+            if self.mode == "sixel" and drawn[-1] + 1 < height - 1:
+                out.extend(_repaint(screen, [(x, drawn[-1] + 1, strips.cols + 1)]))
+                self._shown.pop(drawn[-1] + 1, None)
+        return out
 
     # -- drawing
     def _bg(self) -> tuple[int, int, int]:
@@ -357,34 +729,54 @@ class SaintIcon(Widget):
             sys.__stdout__.flush()
 
     def render(self):
-        w, h = self.content_size.width, self.content_size.height
+        w, h = min(self.content_size.width, MAX_CELLS), min(self.content_size.height, MAX_CELLS)
         im = load(self.path) if self.path else None
-        if self.mode == "sixel" and self._sixel_child is not None:
-            return ""
-        w, h = min(w, MAX_CELLS), min(h, MAX_CELLS)
-        if self.mode == "kitty" and self.fancy() and w >= 4 and h >= 2:
-            bg = self._bg()
+        has_picture = self.fancy() or im is not None
+        if self.mode not in OVERLAY_MODES or not has_picture or w < 2 or h < 1:
+            self._drop_strips()
+        if self.mode == "off" or not has_picture or w < 2 or h < 1:
+            return self._ornament(w, h)
+        bg = self._bg()
+        if self.mode in OVERLAY_MODES:
+            key = (*self.picture_key(), w, h, bg, _cell_px(), self.mode, self.fancy())
+            self._want_strips(key, w, h, bg, lambda: self._box_picture(w, h, bg))
+            return _blank(w, h)
+        if self.mode == "blocks":
+            fine = fine_blocks(self.app)
+            if self.fancy():
+                key = ("mosaic", *self.picture_key(), w, h, bg, fine)
+                cells = self._ready.get(key)
+                if cells is None:
+                    self._later(key, lambda: mosaic.picture(self._box_picture(w, h, bg), w, h, bg, fine),
+                                lambda c: self._keep(key, c))
+                    return _blank(w, h)
+                return mosaic.Mosaic(cells)
+            cols, rows = fit_cells(im.width, im.height, w, h, _cell_px())       # the cells' own shape
+            key = ("mosaic", str(self.path), cols, rows, bg, fine)
+            cells = self._ready.get(key)
+            if cells is None:
+                self._later(key, lambda: mosaic.picture(im, cols, rows, bg, fine), lambda c: self._keep(key, c))
+                return _blank(w, h)
+            return _Centered(mosaic.Mosaic(cells), cols, rows, w, h)
+        # Kitty graphics
+        if self.fancy() and w >= 4 and h >= 2:
             key = (*self.picture_key(), w, h, bg)
             image_id = _sent.get(key)
             if image_id is None:
                 pic = self._ready.pop(key, None)
                 if pic is None:                      # paint it in the background; the panel stays smooth
-                    self._paint_later(key, w, h, bg)
-                    return Text(" " * w + ("\n" + " " * w) * (h - 1))
+                    cw, ch = _cell_px()
+                    self._later(key, lambda: self.picture(w * cw, h * ch, bg), lambda p: self._keep(key, p))
+                    return _blank(w, h)
                 image_id = kitty_send(self._write, key, pic, w, h, term.current().cell_px, bg)
             return KittyImage(image_id, w, h)
-        if im is None or self.mode == "off" or w < 2 or h < 1:
+        if im is None:
             return self._ornament(w, h)
         info = term.current()
-        if self.mode == "kitty":
-            cols, rows = fit_cells(im.width, im.height, w, h, info.cell_px or (10, 20))
-            st = self.path.stat().st_mtime if self.path else 0
-            bg = self._bg()                 # part of the key: a new colour scheme sends the picture again
-            image_id = kitty_send(self._write, (str(self.path), st, cols, rows, bg), im, cols, rows,
-                                  info.cell_px, bg)
-            return _Centered(KittyImage(image_id, cols, rows), cols, rows, w, h)
-        cols, rows = fit_cells(im.width, im.height, w, h, (1, 2))
-        return _Centered(HalfBlocks(im, cols, rows, self._bg()), cols, rows, w, h)
+        cols, rows = fit_cells(im.width, im.height, w, h, info.cell_px or (10, 20))
+        st = self.path.stat().st_mtime if self.path else 0
+        image_id = kitty_send(self._write, (str(self.path), st, cols, rows, bg), im, cols, rows, info.cell_px, bg)
+        return _Centered(KittyImage(image_id, cols, rows), cols, rows, w, h)
 
     def _ornament(self, w: int, h: int):
         """A gilded frame with a cross and the saint's initial, for saints
@@ -399,9 +791,9 @@ class SaintIcon(Widget):
             ascii_only = self.app.ctx.cfg["glyphs"] == "ascii"
         except Exception:
             pass
-        tl, tr, bl, br, hz, vt = ("+", "+", "+", "+", "-", "|") if ascii_only else ("\u2554", "\u2557", "\u255a",
-                                                                                 "\u255d", "\u2550", "\u2551")
-        cross = "+" if ascii_only else "\u2626"
+        tl, tr, bl, br, hz, vt = ("+", "+", "+", "+", "-", "|") if ascii_only else ("╔", "╗", "╚",
+                                                                                 "╝", "═", "║")
+        cross = "+" if ascii_only else "☦"
         t = Text(no_wrap=True, overflow="crop")
         if w < 6 or h < 4:
             t.append(self.initial, style=Style(color=gold, bold=True))
@@ -423,7 +815,7 @@ class SaintIcon(Widget):
                 elif y == mid:
                     t.append(self.initial.center(inner), style=Style(color=fg, bold=True))
                 elif y == mid + 2 and h >= 7:
-                    t.append(("\u00b7 \u00b7 \u00b7" if not ascii_only else ". . .").center(inner),
+                    t.append(("· · ·" if not ascii_only else ". . .").center(inner),
                              style=Style(color=gold, dim=True))
                 else:
                     t.append(" " * inner)
@@ -433,16 +825,18 @@ class SaintIcon(Widget):
         return t
 
     def on_unmount(self) -> None:
-        pass
+        self._unlist()
 
 
 class Emblem(SaintIcon):
-    """The double-headed eagle at the head of the tab column (true-image terminals only).
+    """The double-headed eagle at the head of the tab column.
 
-    In Kitty and Ghostty the light behind it pulses when you switch tabs (pulse()).
-    Every step of the light is painted in the background and sent to the terminal
-    once; a pulse then only switches between pictures the terminal holds, which
-    costs nothing but a few placeholder cells. Sixel terminals show it still."""
+    The light behind it pulses when you switch tabs (pulse()). In Kitty and Ghostty
+    every step of the light is painted in the background and sent to the terminal
+    once; a pulse then only switches between pictures the terminal holds. With Sixel
+    and iTerm2 images each step is sent again as it shows (fewer steps, and only while
+    they stay small; with Sixel the whole eagle in one piece); in colour blocks each
+    step is a mosaic."""
 
     DEFAULT_CSS = """
     Emblem { width: 100%; height: 6; }
@@ -450,6 +844,9 @@ class Emblem(SaintIcon):
     ATTACK = 0.12                   # seconds to the height of a pulse
     DECAY = 1.1                     # seconds back to rest
     FPS = 30
+    OVERLAY_FPS = 15                # Sixel, iTerm2: each step is sent again
+    OVERLAY_LEVELS = 8
+    OVERLAY_BUDGET = 320_000        # the most a step may take to send, in bytes, for the light to pulse
 
     def __init__(self, *, id: str | None = None, classes: str | None = None) -> None:
         super().__init__(id=id, classes=classes, framed=True)
@@ -461,19 +858,37 @@ class Emblem(SaintIcon):
         self._rising = False
         self._last = 0.0
         self._timer = None
-        self._sets: dict[tuple, list[int]] = {}        # (cols, rows, bg, glow) -> image ids, step by step
+        self._sets: dict[tuple, list[int]] = {}        # Kitty: (cols, rows, bg, glow) -> image ids, step by step
         self._preparing: set[tuple] = set()
         self._failed: set[tuple] = set()                # painting went wrong: not tried again
+        self._steps: list[Strips] | None = None         # Sixel, iTerm2: the strips of every step
+        self._steps_key = None
+        self._mosaics: tuple | None = None              # colour blocks: (key, the mosaic of every step)
 
     # -- the pictures
     def picture_key(self) -> tuple:
         return ("eagle", self.glow)
 
     def picture(self, wpx: int, hpx: int, bg):
-        return eagle.frame(wpx, hpx, bg, self.glow, 0)        # the eagle at rest (Sixel)
+        return eagle.frame(wpx, hpx, bg, self.glow, 0)        # the eagle at rest
 
     def fancy(self) -> bool:
-        return self.mode in ("kitty", "sixel") and art.available() and eagle.available()
+        try:
+            app = self.app
+        except Exception:
+            app = None
+        return emblem_shown(self.mode, app)
+
+    def _mode_changed(self) -> None:
+        super()._mode_changed()
+        self._sets.clear()                              # Kitty's pictures are forgotten on leaving Kitty graphics
+        self._steps, self._steps_key, self._mosaics = None, None, None
+        self._energy = self._peak = 0.0
+        self._rising = False
+        self.level = 0
+        if self._timer is not None:
+            self._timer.stop()
+            self._timer = None
 
     def _set_key(self) -> tuple | None:
         w, h = min(self.content_size.width, MAX_CELLS), min(self.content_size.height, MAX_CELLS)
@@ -481,18 +896,32 @@ class Emblem(SaintIcon):
             return None
         return (w, h, self._bg(), self.glow)
 
+    def _levels(self) -> int:
+        if self.mode in OVERLAY_MODES:
+            return len(self._steps) if self._steps else 1
+        return eagle.LEVELS
+
     def ready(self) -> bool:
-        """Every step of light is in the terminal (a pulse can play)."""
+        """Every step of light can be shown at once (a pulse can play)."""
         key = self._set_key()
-        return key is not None and len(self._sets.get(key, ())) == eagle.LEVELS
+        if key is None:
+            return False
+        if self.mode == "kitty":
+            return len(self._sets.get(key, ())) == eagle.LEVELS
+        if self.mode in OVERLAY_MODES:
+            return (self._steps_key == (*key, self.mode) and bool(self._steps) and len(self._steps) > 1
+                    and self._steps[0].size <= self.OVERLAY_BUDGET)
+        if self.mode == "blocks":
+            return self._mosaics is not None and self._mosaics[0] == (*key, fine_blocks(self.app))
+        return False
 
     def _prepare(self, key: tuple) -> None:
-        """Paint every step of light in the background, then send them from the main thread."""
+        """Kitty: paint every step of light in the background, then send them from the main thread."""
         if key in self._preparing or key in self._failed:
             return
         self._preparing.add(key)
         w, h, bg, glow = key
-        cw, ch = self._cell_px()
+        cw, ch = _cell_px()
 
         def run() -> None:
             try:
@@ -508,7 +937,7 @@ class Emblem(SaintIcon):
     def _send(self, key: tuple, pics: list, i: int) -> None:
         """Send one step of light; the next follows on the next turn of the event loop,
         so the interface never stalls while they go out."""
-        if not self.is_attached or not pics:
+        if not self.is_attached or not pics or self.mode != "kitty":
             self._preparing.discard(key)
             if not pics:
                 self._failed.add(key)
@@ -534,36 +963,108 @@ class Emblem(SaintIcon):
                 w, h, bg, glow = key
                 _sent.pop(("eagle", glow, i, w, h, bg), None)
                 try:
-                    self._write(_tgp(a="d", d="I", i=image_id, q=2))
+                    _kitty_out(self._write, _tgp(a="d", d="I", i=image_id, q=2))
                 except Exception:
                     pass
 
+    def _overlay_strips(self) -> Strips | None:
+        if not self._steps:
+            return None
+        return self._steps[min(self.level, len(self._steps) - 1)]
+
+    def _prepare_steps(self, key: tuple) -> None:
+        """Sixel, iTerm2: paint and encode the steps of light in the background: the eagle at
+        rest first (shown at once), then the others."""
+        full = (*key, self.mode)
+        if self._steps_key == full or ("steps", full) in self._painting:
+            return
+        w, h, bg, glow = key
+        mode, cell = self.mode, _cell_px()
+        if self._steps and (self._steps[0].cols, self._steps[0].rows) != (w, h):
+            self._steps = None
+            self._unlist()
+
+        def step(i: int) -> Strips:
+            return Strips(full, eagle.frame(w * cell[0], h * cell[1], bg, glow, i, self.OVERLAY_LEVELS),
+                          w, h, mode, cell, whole=True)
+
+        def rest() -> list[Strips]:
+            return [step(0)]
+
+        def more(first: list[Strips]) -> list[Strips]:
+            if first[0].size > self.OVERLAY_BUDGET:
+                return first                        # too much to send many times a second: the eagle stays still
+            return first + [step(i) for i in range(1, self.OVERLAY_LEVELS)]
+
+        def got_rest(steps) -> None:
+            if not steps or self.mode != mode or self._set_key() != key:
+                return
+            self._steps, self._steps_key, self.level = steps, full, 0
+            _overlaid.add(self)
+            self.refresh()
+            self._later(("more", full), lambda: more(steps), got_all)
+
+        def got_all(steps) -> None:
+            if steps and self._steps_key == full and self.mode == mode:
+                self._steps = steps
+        self._later(("steps", full), rest, got_rest)
+
+    def _prepare_mosaics(self, key: tuple, fine: bool) -> None:
+        full = (*key, fine)
+        w, h, bg, glow = key
+        cw, ch = _cell_px()
+
+        def make() -> list:
+            return [mosaic.Mosaic(mosaic.picture(eagle.bold(p), w, h, bg, fine))
+                    for p in eagle.frames(w * cw, h * ch, bg, glow)]
+
+        def done(frames) -> None:
+            if frames and self._set_key() == key and self.mode == "blocks":
+                self._mosaics = (full, frames)
+                self.refresh()
+        self._later(("mosaics", full), make, done)
+
     def render(self):
         if not self.fancy():
+            self._drop_strips()
             return ""
-        if self.mode != "kitty":
-            return super().render()
         key = self._set_key()
         if key is None or key in self._failed:
+            self._drop_strips()
             return ""
+        w, h = key[0], key[1]
+        if self.mode in OVERLAY_MODES:
+            self._prepare_steps(key)
+            return _blank(w, h)
+        if self.mode == "blocks":
+            fine = fine_blocks(self.app)
+            if self._mosaics is None or self._mosaics[0] != (*key, fine):
+                self._prepare_mosaics(key, fine)
+                return _blank(w, h)
+            frames = self._mosaics[1]
+            return frames[min(self.level, len(frames) - 1)]
         ids = self._sets.get(key)
         if not ids:
             self._prepare(key)
-            w, h = key[0], key[1]
-            return Text(" " * w + ("\n" + " " * w) * (h - 1))
-        return KittyImage(ids[min(self.level, len(ids) - 1)], key[0], key[1])
+            return _blank(w, h)
+        return KittyImage(ids[min(self.level, len(ids) - 1)], w, h)
+
+    def _drop_strips(self) -> None:
+        super()._drop_strips()
+        self._steps, self._steps_key = None, None
 
     # -- the pulse
     def pulse(self, strength: float = 1.0) -> None:
-        """Brighten the light behind the eagle and let it fade (Kitty, Ghostty)."""
+        """Brighten the light behind the eagle and let it fade."""
         self.pulses += 1
-        if self.mode != "kitty" or not self.fancy() or not self.display or not self.is_attached or not self.ready():
+        if not self.fancy() or not self.display or not self.is_attached or not self.ready():
             return
         self._peak = min(1.0, max(strength, self._energy, self._peak if self._rising else 0.0))
         self._rising = True
         self._last = time.monotonic()
         if self._timer is None:
-            self._timer = self.set_interval(1 / self.FPS, self._step)
+            fps = self.OVERLAY_FPS if self.mode in OVERLAY_MODES else self.FPS
+            self._timer = self.set_interval(1 / fps, self._step)
         else:
             self._timer.resume()
 
@@ -577,10 +1078,13 @@ class Emblem(SaintIcon):
         else:
             self._energy = max(0.0, self._energy - dt / self.DECAY)
         e = self._energy
-        level = round(e * e * (eagle.LEVELS - 1))       # like a flare: it swells fast, fades fast, then lingers
+        level = round(e * e * (self._levels() - 1))     # like a flare: it swells fast, fades fast, then lingers
         if level != self.level:
             self.level = level
-            self.refresh()
+            if self.mode in OVERLAY_MODES:
+                _draw_now(self)                         # over what is there: nothing to clear first
+            else:
+                self.refresh()
         if not self._rising and self._energy <= 0.0:
             self._peak = 0.0
             if self._timer is not None:
@@ -589,8 +1093,8 @@ class Emblem(SaintIcon):
 
 class Headpiece(SaintIcon):
     """The three-bar Orthodox cross between two ornamental rules, as at the head of a
-    page of a service book: above the hymns and in the icon view. A picture in
-    terminals that show true images, a line of text elsewhere."""
+    page of a service book: above the hymns and in the icon view. A picture where
+    pictures can be shown (in colour blocks only with sextants), a line of text elsewhere."""
 
     DEFAULT_CSS = """
     Headpiece { width: 100%; height: 3; }
@@ -603,7 +1107,6 @@ class Headpiece(SaintIcon):
     def on_mount(self) -> None:
         self.mode = getattr(self.app, "graphics_mode", "off")
         self._theme_glow()
-        super().on_mount()
 
     def _theme_glow(self) -> None:
         try:
@@ -618,12 +1121,19 @@ class Headpiece(SaintIcon):
         return art.cross_headpiece(wpx, hpx, bg, self.glow)
 
     def fancy(self) -> bool:
-        return self.mode in ("kitty", "sixel") and art.available()
+        if not art.available() or self.mode not in PICTURE_MODES:
+            return False
+        try:
+            app = self.app
+        except Exception:
+            app = None
+        return self.mode != "blocks" or fine_blocks(app)
 
     def render(self):
         if self.fancy():
             self._theme_glow()                  # follows the colour scheme
             return super().render()
+        self._drop_strips()
         w, h = self.content_size.width, self.content_size.height
         try:
             theme = self.app.current_theme
@@ -631,7 +1141,7 @@ class Headpiece(SaintIcon):
             ascii_only = self.app.ctx.cfg["glyphs"] == "ascii"
         except Exception:
             gold, accent, ascii_only = "yellow", "yellow", False
-        cross, rule, dot = ("+", "-", "*") if ascii_only else ("\u2626", "\u2500", "\u25c6")
+        cross, rule, dot = ("+", "-", "*") if ascii_only else ("☦", "─", "◆")
         side = max(0, min(14, (w - 5) // 2))
         t = Text(no_wrap=True, overflow="crop", justify="center")
         t.append("\n" * max(0, (h - 1) // 2))
@@ -645,8 +1155,7 @@ def warm_frames(sizes: list[tuple[int, int]], bg: tuple[int, int, int]) -> None:
     """Paint the frames ahead of time (in a background thread) so the first icon shows at once."""
     if not art.available():
         return
-    cw, ch = term.current().cell_px
-    cw, ch = (cw, ch) if cw and ch else (10, 20)
+    cw, ch = _cell_px()
     for w, h in sizes:
         try:
             art.warm(w * cw, h * ch, bg)
@@ -682,5 +1191,3 @@ class _Centered:
             yield blank
             if i < self.height - top - self.rows - 1:
                 yield Segment.line()
-
-

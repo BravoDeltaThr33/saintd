@@ -110,7 +110,7 @@ class SettingsPane(LazyPage, VerticalScroll):
         disp = Vertical(id="set-display", classes="panel")
         modes = [(f"Automatic — {term.MODE_LABELS[info.best_graphics()]}", "auto")]
         for m in term.GRAPHICS_MODES:
-            if m == "sixel" and term.in_window():
+            if m in ("iterm", "sixel") and term.in_window():
                 continue                        # saintd's own window draws true images the Kitty way only
             label = term.MODE_LABELS[m]
             if m != "off" and not info.supports(m):
@@ -519,8 +519,9 @@ class SettingsPane(LazyPage, VerticalScroll):
             t.append(f"{v}\n")
         t.append(f"  {'In use':<15} ", style="bold dim")
         t.append(term.MODE_LABELS[mode], style="bold")
-        if mode == "sixel" and not self.app.sixel_ready:
-            t.append("  (restart saintd to switch to Sixel)", style="italic")
+        for note in info.notes:
+            t.append(f"\n  {'Tip':<15} ", style="bold dim")
+            t.append(note)
         n, size = icons.cache_size()
         t.append(f"\n  {'Icon cache':<15} ", style="bold dim")
         t.append(f"{n} icons, {size / 1048576:.1f} MB")

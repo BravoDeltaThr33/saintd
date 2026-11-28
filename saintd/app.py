@@ -69,11 +69,8 @@ class SaintDirectoryApp(App):
             self.register_theme(t)
         self.theme = theme_name(self.ctx.cfg["theme"], self.ctx.cfg["calendar"])
         if graphics_mode is None:
-            graphics_mode = term.effective_mode(self.ctx.cfg["graphics"])
-            if graphics_mode == "sixel" and not graphics.sixel_ready():
-                graphics_mode = "blocks"
+            graphics_mode = graphics.prepare(term.effective_mode(self.ctx.cfg["graphics"]))
         self.graphics_mode = graphics_mode
-        self.sixel_ready = graphics.sixel_ready()
         self._sync_kind = ""            # "" | "build" | "enrich"
         self._sync_stage = ""
         self._sync_prog = (0, 0, "")
@@ -136,6 +133,14 @@ class SaintDirectoryApp(App):
         # this handler runs before App's own one, which is where self.size changes:
         # the event carries the new size (self.size would still be the old one)
         self._size_classes(event.size)
+        if self.graphics_mode in graphics.OVERLAY_MODES:
+            term.remeasure()                # a new font size: the pictures are made again to it
+
+    def _display(self, screen: Screen, renderable) -> None:
+        # Sixel and iTerm2 pictures are drawn over each update of the screen, on the lines it wrote
+        if self.graphics_mode in graphics.OVERLAY_MODES:
+            renderable = graphics.with_pictures(self, renderable)
+        super()._display(screen, renderable)
 
     def on_mount(self) -> None:
         self._ui_thread = threading.current_thread()
@@ -153,6 +158,9 @@ class SaintDirectoryApp(App):
         self.w_reader = self.query_one(ReaderBar)
         self.w_reader.display = False
         self._size_classes()
+        # a suspended saintd (Ctrl+Z) comes back to a cleared screen: Sixel and iTerm2 pictures are drawn afresh
+        self.app_suspend_signal.subscribe(self, lambda _app: graphics.forget_drawn())
+        self.app_resume_signal.subscribe(self, lambda _app: graphics.forget_drawn())
 
         def on_wait(host, s):
             try:
@@ -248,9 +256,9 @@ class SaintDirectoryApp(App):
                 return
 
     # ------------------------------------------------------------ the eagle's light
-    # In Kitty and Ghostty the light behind the eagle at the head of the tab column
-    # swells and fades when you switch tabs (Home, Search, Focus, Settings) — and
-    # at nothing else.
+    # Wherever the eagle heads the tab column (true images, or colour blocks in
+    # sextants), the light behind it swells and fades when you switch tabs (Home,
+    # Search, Focus, Settings) — and at nothing else.
     def pulse(self, strength: float = 1.0) -> None:
         rail = getattr(self, "w_rail", None)
         if rail is not None:
@@ -344,7 +352,7 @@ class SaintDirectoryApp(App):
 
     def _warm_frames(self) -> None:
         """Paint the gilded frames for the usual icon sizes in the background."""
-        if self.graphics_mode not in ("kitty", "sixel"):
+        if self.graphics_mode not in graphics.PICTURE_MODES:
             return
         try:
             bg = graphics.art._rgb(self.current_theme.surface)
@@ -386,10 +394,9 @@ class SaintDirectoryApp(App):
         self.w_focus._relabel()
 
     def set_graphics(self, setting: str) -> None:
-        mode = term.effective_mode(setting)
-        if mode == "sixel" and not graphics.sixel_ready():
-            self.notify("Sixel pictures need a restart of saintd; using colour blocks until then.", timeout=5)
-            mode = "blocks"
+        mode = graphics.prepare(term.effective_mode(setting))
+        if self.graphics_mode == "kitty" and mode != "kitty" and getattr(self, "_driver", None) is not None:
+            graphics.kitty_forget_all(self._driver.write)      # the terminal need not keep them
         self.graphics_mode = mode
         self.w_rail.update_emblem()
         self._warm_frames()
@@ -789,6 +796,7 @@ class SaintDirectoryApp(App):
 def run() -> int:
     from .config import Config
     info = term.detect()                      # ask the terminal about itself before Textual takes over
+    term.use_colours(info)                    # and tell Textual the colours it really has
     cfg = Config()
     mode = graphics.prepare(term.effective_mode(cfg["graphics"], info))
     app = SaintDirectoryApp(Context(cfg), graphics_mode=mode)

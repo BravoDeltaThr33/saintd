@@ -65,12 +65,12 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
 
     if args.terminal:
-        from . import term
+        from . import graphics, term
         from .config import Config
         info = term.detect()
         print(term.report(info))
         setting = Config()["graphics"]
-        mode = term.effective_mode(setting, info)
+        mode = graphics.prepare(term.effective_mode(setting, info))
         print(f"\n  Pictures setting: {setting}  ->  {term.MODE_LABELS[mode]}")
         return 0
 
