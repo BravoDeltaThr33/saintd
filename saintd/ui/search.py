@@ -10,7 +10,7 @@ from textual.containers import Grid, Horizontal, Vertical
 from textual.widgets import Button, DataTable, Input, Label, Select, Static, Switch
 
 from .. import narration as N
-from ..db import LIFE_SOURCES
+from ..db import LIFE_SOURCES, hymns_of
 from ..graphics import SaintIcon
 from ..heuristics import CATEGORIES, century_label
 from ..sync import church_date_today
@@ -425,7 +425,7 @@ class SearchPane(LazyPage, Vertical):
         else:
             body.set_text(Text("The sources record little more than the name and the day. Press Enter to look "
                                "the saint up online.", style="dim italic"))
-        hymns = sorted((x for x in stories if x["source"] == "htc-hymn"), key=lambda x: x["title"])
+        hymns = hymns_of(stories)
         if hymns:
             ht = Text()
             ht.append(f"{g['hymn']} {N.hymn_heading(hymns[0]).upper()}\n", style="bold")

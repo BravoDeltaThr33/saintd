@@ -78,6 +78,7 @@ DEFAULTS: dict[str, Any] = {
     "calendar": "new",              # new (Revised Julian) | old (Julian)
     "include_greek": True,          # Greek-tradition commemorations from orthocal
     "use_azbyka": True,             # Russian calendar (Azbuka Very), translated
+    "use_ispovednik": True,         # Russian calendar of the Ispovednik API, translated
     "use_wikical": True,            # Wikipedia's 366 Orthodox calendar day pages
     "use_wikimedia": True,          # Wikidata facts + Wikipedia articles
     "use_wikidata_saints": True,    # Orthodox saints with a feast day that only Wikidata lists
@@ -85,6 +86,7 @@ DEFAULTS: dict[str, Any] = {
     "translate_articles": True,     # translate non-English Wikipedia articles when needed
     "use_mystagogy": True,          # English lives from the Mystagogy Resource Center
     "use_azbyka_lives": True,       # Russian lives from Azbuka Very saint pages, translated
+    "use_ispovednik_texts": True,   # hymns, lives and icons from the Ispovednik API when others have none
     "use_htc": True,                # Holy Trinity calendar: English lives, troparia and kontakia
     "use_orthodoxwiki": True,       # OrthodoxWiki articles when Wikipedia has none
     "show_icons": True,             # download and show icons of the saints

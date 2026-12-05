@@ -33,6 +33,7 @@ PROGRAM_VOICES = ("saintd.exe reads aloud with the voices that come with Windows
 SOURCE_SWITCHES = (
     ("include_greek", "Include Greek-tradition commemorations (orthocal)"),
     ("use_azbyka", "Include the Russian calendar (Azbuka Very), translated to English"),
+    ("use_ispovednik", "Include the Russian calendar of the Ispovednik API, translated to English"),
     ("use_wikical", "Include Wikipedia's Orthodox calendar (366 Great Synaxaristes day pages)"),
     ("use_wikimedia", "Use Wikidata facts and Wikipedia articles"),
     ("use_wikidata_saints", "Add the Orthodox saints with a feast day that only Wikidata lists"),
@@ -42,6 +43,7 @@ SOURCE_SWITCHES = (
     ("use_orthodoxwiki", "Use OrthodoxWiki articles when Wikipedia has none"),
     ("use_mystagogy", "Look up lives on the Mystagogy Resource Center when the calendars have none"),
     ("use_azbyka_lives", "Translate the Russian life from Azbuka Very when no English life exists"),
+    ("use_ispovednik_texts", "Take hymns, a life and an icon from the Ispovednik API when other sources have none"),
 )
 
 
@@ -250,13 +252,14 @@ class SettingsPane(LazyPage, VerticalScroll):
         self._log.clear()
         self.query_one("#api-notes", Static).update(
             "No API keys or paid subscriptions are needed. Lives come from orthocal.info and, for saints it has no "
-            "Life for, from the Holy Trinity Orthodox Calendar, the Mystagogy Resource Center (English) or the "
-            "saint's Azbuka Very page (translated); hymns from the Holy Trinity calendar; most of the directory "
-            "comes from Wikipedia's 366 Orthodox calendar day pages, and Orthodox saints no calendar lists from "
-            "Wikidata; facts from Wikidata (CC0); articles from "
+            "Life for, from the Holy Trinity Orthodox Calendar, the Mystagogy Resource Center (English), the "
+            "saint's Azbuka Very page or the Ispovednik API (translated); hymns from the Holy Trinity calendar, "
+            "else from the Ispovednik API; most of the directory comes from Wikipedia's 366 Orthodox calendar day "
+            "pages, more of the Russian calendar from Azbuka Very and the Ispovednik API, and Orthodox saints no "
+            "calendar lists from Wikidata; facts from Wikidata (CC0); articles from "
             "Wikipedia (CC BY-SA 4.0) and OrthodoxWiki (GFDL / CC BY-SA 2.5), credited on every Focus page; icons "
-            "from Wikimedia Commons, OrthodoxWiki, Azbuka Very and the Mystagogy Resource Center; the day's "
-            "feasts, fast and Scripture readings from orthocal.info.")
+            "from Wikimedia Commons, OrthodoxWiki, Azbuka Very, Ispovednik and the Mystagogy Resource Center; the "
+            "day's feasts, fast and Scripture readings from orthocal.info.")
         self._highlight_choices()
         self.query_one("#tts-progress", ProgressBar).display = False
         self._voice_stop: threading.Event | None = None
@@ -548,6 +551,7 @@ class SettingsPane(LazyPage, VerticalScroll):
             else:
                 prov = s["provides"]
             enabled = {"azbyka": cfg["use_azbyka"], "wikical": cfg["use_wikical"], "wikidata": cfg["use_wikimedia"],
+                       "ispovednik": cfg["use_ispovednik"] or cfg["use_ispovednik_texts"],
                        "mystagogy": cfg["use_mystagogy"], "htc": cfg["use_htc"],
                        "orthodoxwiki": cfg["use_orthodoxwiki"], "commons": cfg["show_icons"],
                        "wikipedia": cfg["use_wikimedia"], "translator": cfg["translator"] != "off"}.get(s["id"], True)

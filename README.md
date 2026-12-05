@@ -22,10 +22,13 @@ F1 Home  F2 Search  F3 Focus  F4 Settings  P listen  ? Help  / search box  Esc t
 | **The icon view (V)** | **Settings** |
 | ![Icon view](docs/iconview.png) | ![Settings](docs/settings.png) |
 
-## What's new in 2.7.1
+## What's new in 2.8
 
-- **A shorter README** with the same information. Troubleshooting now gives the right size for the full-window Home
-  (120×30).
+- **A new source, the Ispovednik Orthodox Calendar** (Russian, Old Calendar): more saints of the Russian calendar, and
+  for the saints you open, troparia, kontakia, a Life and an icon when no other source has them. Its Russian lives go
+  to your translator. **Settings → Sources** can switch off its saints or its texts.
+- **Clearer English names** for saints known only from the Russian calendars: companions and disciples, sisters and
+  daughters, deaconesses, princesses and abbesses, and the finding of relics now read as they should.
 
 ## What's new in 2.7
 
@@ -37,6 +40,7 @@ F1 Home  F2 Search  F3 Focus  F4 Settings  P listen  ? Help  / search box  Esc t
 - **Settings → Display & Pictures** offers iTerm2 inline images and applies a new choice without a restart; its
   terminal report (and `saintd --terminal`) gives tips for better pictures.
 - **Fixes:** text colours in mlterm; tmux no longer takes saintd's question to the terminal for a pane title.
+- **2.7.1:** a shorter README.
 
 Earlier: **2.6** saintd.exe and `saintd --window`; **2.5** macOS and Windows; **2.4** more saints, from Wikidata;
 **2.3** the eagle of the Church of Greece and the gilded kiot.
@@ -223,6 +227,7 @@ No API keys and no subscriptions. Non-English sources are translated.
 | [Holy Trinity Orthodox Calendar](https://www.holytrinityorthodox.com/calendar/) (Holy Trinity Russian Orthodox Church, Baltimore) | Lives translated by Fr. S. Janos, troparia and kontakia, fetched only for the saint you open (through the calendar script the parish offers to other sites) and cached | © the parish and translator; credited and linked |
 | [Wikipedia's Orthodox calendar](https://en.wikipedia.org/wiki/Eastern_Orthodox_liturgical_calendar): the 366 "*Month day* (Eastern Orthodox liturgics)" pages | Most of the directory: every commemoration of the Great Synaxaristes, Russian, Georgian, Serbian and Romanian saints, pre-Schism Western saints, New Martyrs | CC BY-SA 4.0 |
 | [Azbuka Very](https://azbyka.ru/days/) (Russian) | More saints of the Russian calendar (many New Martyrs), the Life when no English one exists, icons | Public pages |
+| [Ispovednik Orthodox Calendar](https://api.ispovednik.org/docs/en/) (Russian, Old Calendar) | More saints of the Russian calendar; troparia, kontakia, a Life (English or Russian) and an icon when no other source has them, fetched only for the saint you open and cached | Free public API, no key; no licence stated, so credited and linked |
 | [Mystagogy Resource Center](https://www.johnsanidopoulos.com/) (John Sanidopoulos) | Lives the calendars lack, especially of Greek saints and New Martyrs | © its author; credited and linked |
 | [OrthodoxWiki](https://orthodoxwiki.org/) | The History when Wikipedia has no article (always listed in Sources when it has one) | GFDL / CC BY-SA 2.5 |
 | [Wikidata](https://www.wikidata.org/) | Gender, dates, birthplace and country, English names, the saint's picture, Wikipedia links; Orthodox saints with a feast day that no calendar lists | CC0 |
@@ -230,10 +235,11 @@ No API keys and no subscriptions. Non-English sources are translated.
 | [Wikimedia Commons](https://commons.wikimedia.org/) | Icons (the saint's Wikidata picture) | As given for each file |
 | Translator of your choice | Non-English articles and Russian lives | See below |
 
-A saint several calendars keep on the same day under different titles becomes one entry, and Russian names read as
-English ("Xenia (Eusebia) of Mylasa", "Olga (Helen)"). The saints only Wikidata lists are mostly 20th-century New
-Martyrs and monastics and hierarchs of Russia, Georgia, Greece and Romania; saints the Catholic Church canonized after
-the Schism, and those of the Oriental churches, the Old Believers and the Old Calendarists, are left out.
+A saint several calendars keep under different titles becomes one entry (on the same day, or on another day where the
+Ispovednik calendar files the saint apart), and Russian names read as English ("Xenia (Eusebia) of Mylasa", "Olga
+(Helen)"). The saints only Wikidata lists are mostly 20th-century New Martyrs and monastics and hierarchs of Russia,
+Georgia, Greece and Romania; saints the Catholic Church canonized after the Schism, and those of the Oriental
+churches, the Old Believers and the Old Calendarists, are left out.
 
 **Lives:** opening a saint asks every source at once and shows each answer as it arrives. The calendars' namesakes are
 told apart by name, place, title and rank, and a Mystagogy post is used only if it is a life whose title names the
@@ -322,14 +328,14 @@ pip install -e .
 saintd
 ```
 
-The code is in `saintd/`: the sources and the build (`sources.py`, `sync.py`, `wikical.py`, `wdsaints.py`, `lives.py`,
-`htc.py`, `owiki.py`, `icons.py`, `db.py`, `net.py`), language (`translate.py`, `ru.py`, `heuristics.py`), the Church
-calendar (`paschalion.py`), the interface (`ui/`, `saintd.tcss`, `article.py`, `themes.py`), pictures (`term.py`,
-`graphics.py`, `mosaic.py`, `palette.py`, `art.py`, `eagle.py`, `assets/`), reading aloud (`tts.py`,
-`piper_worker.py`, `narration.py`), what differs between Linux, macOS and Windows (`system.py`), and saintd's own
-window (`window/`: a Textual driver feeding a small terminal, painted with Pillow into a tkinter window). The GitHub
-Actions check builds `saintd.exe` with PyInstaller on Windows, starts it, checks its window's picture, and attaches it
-to each published release.
+The code is in `saintd/`: the sources and the build (`sources.py`, `sync.py`, `wikical.py`, `wdsaints.py`,
+`ispovednik.py`, `lives.py`, `htc.py`, `owiki.py`, `icons.py`, `db.py`, `net.py`), language (`translate.py`, `ru.py`,
+`heuristics.py`), the Church calendar (`paschalion.py`), the interface (`ui/`, `saintd.tcss`, `article.py`,
+`themes.py`), pictures (`term.py`, `graphics.py`, `mosaic.py`, `palette.py`, `art.py`, `eagle.py`, `assets/`), reading
+aloud (`tts.py`, `piper_worker.py`, `narration.py`), what differs between Linux, macOS and Windows (`system.py`), and
+saintd's own window (`window/`: a Textual driver feeding a small terminal, painted with Pillow into a tkinter window).
+The GitHub Actions check builds `saintd.exe` with PyInstaller on Windows, starts it, checks its window's picture, and
+attaches it to each published release.
 
 ## License
 

@@ -11,6 +11,7 @@ from difflib import SequenceMatcher
 from typing import Callable
 
 from . import heuristics as H
+from . import ispovednik as IS
 from . import ru
 from .lives import roles
 from . import sources as S
@@ -22,7 +23,7 @@ from .text import STOPWORDS as _STOP
 from .text import _letters, fold, has_cyrillic, html_to_text, sig_tokens, translit
 from .translate import TranslationError, Translator
 
-BUILD_VERSION = "3"                     # 3: saints from Wikidata
+BUILD_VERSION = "4"                     # 3: saints from Wikidata; 4: the Ispovednik calendar
 PARTIAL_BUILD = "partial"              # some downloads failed: finish the build at the next start
 
 
@@ -45,6 +46,19 @@ def occasion_of(title: str) -> str:
         if re.search(rx, t, re.I):
             return lab
     return ""
+
+
+def _relics_day(title: str | None) -> bool:
+    """Is a commemoration the finding or the translation of a saint's relics (not his own day)?"""
+    return occasion_of(title or "") in ("Translation of relics", "Uncovering of relics", "Relics")
+
+
+RUSSIAN_ONLY = ("|azbyka|", "|ispovednik|", "|azbyka|ispovednik|", "|ispovednik|azbyka|")
+
+
+def russian_only(sources: str | None) -> bool:
+    """Known only from the Russian calendars (Azbuka Very, Ispovednik), so named by the glossary."""
+    return (sources or "") in RUSSIAN_ONLY
 
 
 def _tokset(text: str) -> set[str]:
@@ -231,6 +245,18 @@ def _names_similar(a: str, b: str) -> bool:
     return SequenceMatcher(None, a2, b2).ratio() >= 0.8
 
 
+def _greek_key(name: str) -> str:
+    """A first name as its Russian and Greek spellings share it, without its ending: Filofei and
+    Philothea -> 'filof', Ierofey and Hierotheos -> 'erof', Feona and Theonas -> 'feon' (but
+    Feodor 'feodor' and Theodosius 'feodos')."""
+    t = fold(name).lower()
+    for a, b in (("ph", "f"), ("th", "f"), ("kh", "h"), ("ch", "h"), ("y", "i"), ("j", "i"), ("b", "v"), ("w", "v")):
+        t = t.replace(a, b)
+    t = re.sub(r"^h?i(?=[aeiou])|^h", "", re.sub(r"[^a-z]", "", t))
+    t = re.sub(r"[aeiou]+$", "", re.sub(r"s$", "", t)) or t
+    return t[:6]
+
+
 def _tok_eq(a: str, b: str) -> bool:
     if len(a) < 3 or len(b) < 3:
         return a == b
@@ -284,7 +310,7 @@ class Syncer:
         idx: dict[tuple[int, int], list[dict]] = {}
         with self.db.lock:
             rows = self.db.con.execute(
-                "SELECT s.id, s.key, s.name, s.core, s.kind, s.az_slug, f.month, f.day "
+                "SELECT s.id, s.key, s.name, s.core, s.kind, s.az_slug, s.ru_text, s.isp_id, f.month, f.day "
                 "FROM saints s JOIN feasts f ON f.saint_id=s.id").fetchall()
         for r in rows:
             idx.setdefault((r["month"], r["day"]), []).append(dict(r))
@@ -390,16 +416,23 @@ class Syncer:
             self._failures = 0                       # downloads that failed (counted by the stages)
             trads: list[str | None] = [None] + (["greek"] if self.cfg["include_greek"] else [])
             self._stage_calendar(rep, trads)
-            pre = None
+            pre = pre_isp = None
             if self.cfg["use_azbyka"]:
                 # fetch the Russian calendar in parallel (different host) while lives download
                 pre = threading.Thread(target=self._prefetch_azbyka, daemon=True)
                 pre.start()
+            if self.cfg["use_ispovednik"]:
+                pre_isp = threading.Thread(target=self._prefetch_ispovednik, daemon=True)
+                pre_isp.start()
             self._stage_lives(rep, trads)
             if self.cfg["use_azbyka"]:
                 if pre:
                     pre.join()
                 self._stage_azbyka(rep)
+            if self.cfg["use_ispovednik"]:
+                if pre_isp:
+                    pre_isp.join()
+                self._stage_ispovednik(rep)
             if self.cfg["use_wikical"]:
                 self._stage_wikical(rep)
             if self.cfg["use_wikidata_saints"] and self.cfg["use_wikimedia"]:
@@ -627,9 +660,14 @@ class Syncer:
                 if sid is not None:
                     s = self.db.get_saint(sid) or {}
                     upd = {k: v for k, v in ru_fields.items() if v and not s.get(k)}
-                    if s.get("ru_en") and s["ru_en"] != english and not s.get("ru_mt"):
+                    relics = _relics_day(e["ru"])
+                    if kind in ("saint", "group") and not relics and _relics_day(s.get("ru_text")):
+                        # the saint's own day says who he was better than the finding of his relics
+                        upd.update(ru_text=e["ru"], ru_nominative=e.get("ru_nominative", ""))
+                    if (s.get("ru_en") and s["ru_en"] != english and not s.get("ru_mt")
+                            and (kind in ("feast", "icon") or not relics or _relics_day(s.get("ru_text")))):
                         upd["ru_en"] = english          # the glossary improves from version to version
-                        if s.get("sources") == "|azbyka|" and s.get("name") == s["ru_en"]:
+                        if russian_only(s.get("sources")) and s.get("name") == s["ru_en"]:
                             upd["name"], upd["core"] = english, H.core_name(english)   # named by the glossary
                     if s.get("century") is None and e["century"] is not None:
                         upd["century"], upd["century_src"] = e["century"], "azbyka"
@@ -673,6 +711,193 @@ class Syncer:
         self.db.commit()
         rep.progress(len(dates), len(dates), "")
         rep.log(f"Azbuka Very: {matched} matched to known saints, {added} new saints added")
+
+    # ------------------------------------------------------------ ispovednik
+    def _prefetch_ispovednik(self) -> None:
+        for m in range(1, 13):
+            if self.http.stop.is_set():
+                return
+            try:
+                IS.month(self.http, m)
+            except (NetError, Cancelled):
+                if self.http.stop.is_set():
+                    return
+            except Exception:
+                pass
+
+    def _stage_ispovednik(self, rep: Report) -> None:
+        """The Russian calendar of the Ispovednik API: each commemoration is linked to the saint
+        the directory already has (by its Russian name where Azbuka Very gave one, else by the
+        English rendering), which gives that saint the API's id for its hymns, life and icon;
+        saints no other calendar lists are added. Feasts, icons and days of remembrance that
+        match nothing are left out."""
+        rep.stage("Russian calendar (Ispovednik)")
+        found: list[dict] = []
+        for m in range(1, 13):
+            rep.progress(m - 1, 24, f"month {m}")
+            try:
+                found += IS.entries(IS.month(self.http, m))
+            except NetError as e:
+                rep.log(f"Ispovednik month {m}: {e}")
+                self._failures += 1
+        # a commemoration kept for several days (a forefeast) is filed on its first
+        seen: set[tuple[str, int, int]] = set()
+        todo = []
+        rows: dict[str, dict] = {}
+        for e in found:
+            k = (e["id"], e["month"], e["day"])
+            if k not in seen:
+                seen.add(k)
+                todo.append(e)
+                rows.setdefault(e["id"], e)
+        # a saint's own day first, then the finding and translation of the relics
+        todo.sort(key=lambda e: bool(occasion_of(e["ru"])))
+        keys, by_first = self._indexes()
+        idx = self._day_index()
+        by_isp: dict[str, int] = {}
+        with self.db.lock:
+            for r in self.db.con.execute("SELECT id, isp_id FROM saints WHERE isp_id!=''").fetchall():
+                by_isp[r["isp_id"]] = r["id"]
+        # every saint with a Russian name, by its first name, for a row this calendar keeps on another day
+        pool: dict[str, list[dict]] = {}
+        pooled: set[int] = set()
+        for day in idx.values():
+            for c in day:
+                if c.get("ru_text") and c["kind"] in ("saint", "group") and c["id"] not in pooled:
+                    pooled.add(c["id"])
+                    first = IS.caps(c["ru_text"])[:1]
+                    if first:
+                        pool.setdefault(first[0], []).append(c)
+        by_day: dict[tuple[int, int], list[dict]] = {}
+        for e in todo:
+            if not IS.is_memorial(e["ru"]):
+                by_day.setdefault((e["month"], e["day"]), []).append(e)
+        picks: dict[tuple[int, int], dict[str, int]] = {}
+        matched = added = skipped = 0
+        for i, e in enumerate(todo):
+            if i % 50 == 0:
+                if self.http.stop.is_set():
+                    raise Cancelled()
+                rep.progress(12 + i * 12 // max(1, len(todo)), 24, f"{e['month']:02d}-{e['day']:02d}")
+            m, d = e["month"], e["day"]
+            if IS.is_memorial(e["ru"]):
+                skipped += 1
+                continue
+            kind = IS.kind_of(e)
+            english = ru.offline_english(e, kind)
+            occ = occasion_of(e["ru"])
+            sid = self.db.src_title("ispovednik", m, d, e["id"]) or by_isp.get(e["id"])
+            cands = [c for c in idx.get((m, d), []) if c["kind"] == kind]
+            if sid is None:                 # by the Russian names, the day's rows together
+                if (m, d) not in picks:
+                    picks[(m, d)] = self._isp_russian_day(by_day.get((m, d), []), idx.get((m, d), []), by_isp)
+                sid = picks[(m, d)].get(e["id"])
+            if sid is None and english and kind in ("saint", "group"):
+                # by the English names, among the saints whose Russian name nobody gave
+                sid = self._isp_english(english, [c for c in idx.get((m, d), [])
+                                                  if c["kind"] in ("saint", "group") and not c.get("ru_text")])
+            if sid is None and kind in ("saint", "group"):
+                # the same saint on another day: the other calendars keep them there
+                today = {c["id"] for c in idx.get((m, d), [])}
+                first = IS.caps(e["ru"])[:1]
+                if first:
+                    sid = IS.same_elsewhere(e, [c for c in pool.get(first[0], []) if c["id"] not in today])
+            if sid is None and english and kind in ("feast", "icon"):
+                want = f"{kind}:{H.dedupe_key(english)}"
+                sid = next((c["id"] for c in cands if c["key"].split("#")[0] == want or c["name"] == english), None)
+            if sid is not None:
+                s = self.db.get_saint(sid) or {}
+                upd: dict = {}
+                held = rows.get(s.get("isp_id") or "")
+                if not s.get("isp_id") or (held and not occ and occasion_of(held["ru"]) in (
+                        "Translation of relics", "Uncovering of relics")):
+                    # the saint's own day gives the hymns and the life, not the finding of the relics
+                    upd["isp_id"] = e["id"]
+                if not s.get("ru_text"):
+                    upd["ru_text"], upd["ru_nominative"] = e["ru"], e["ru_nominative"]
+                if english and not s.get("ru_en"):
+                    upd["ru_en"] = english
+                elif (english and s.get("sources") == "|ispovednik|" and s.get("ru_en") != english
+                      and not s.get("ru_mt") and s.get("name") == s.get("ru_en") and s.get("ru_text") == e["ru"]):
+                    # named by the glossary, which improves from version to version (by its own row)
+                    upd.update(ru_en=english, name=english, core=H.core_name(english))
+                if s.get("century") is None and e["century"] is not None:
+                    upd["century"], upd["century_src"] = e["century"], "ispovednik"
+                if s.get("year_hint") is None and e.get("year") and kind == "saint" and not occ:
+                    upd["year_hint"] = e["year"]
+                if "|ispovednik|" not in s.get("sources", "|"):
+                    upd["sources"] = s.get("sources", "|") + "ispovednik|"
+                self.db.update_saint(sid, upd, commit=False)
+                self.db.add_feast(sid, m, d, occ, "ispovednik", commit=False)
+                matched += 1
+            elif kind in ("saint", "group") and english and IS.has_title(e["ru"]) and not occ:
+                # (the relics of a saint the directory cannot find are left out with the feasts)
+                key = f"isp:{e['id']}"
+                if key in keys:
+                    sid = keys[key]
+                else:
+                    cnt = H.country_from_name(english)
+                    title = ru.title_of(e["ru"])[0]
+                    sid = self.db.insert_saint({
+                        "key": key, "name": english, "core": H.core_name(english), "kind": kind,
+                        "gender": ru.gender_of(e, kind), "gender_src": "russian title",
+                        "century": e["century"], "century_src": "ispovednik" if e["century"] is not None else "",
+                        "year_hint": e.get("year") if kind == "saint" and not occ else None,
+                        "country": cnt[0] if cnt else "Unknown", "country_src": "name" if cnt else "",
+                        "place": cnt[1] if cnt else "",
+                        "categories": cats_to_str(H.categories_for(f"{title} {english}", kind)),
+                        "sources": "|ispovednik|", "ru_text": e["ru"], "ru_nominative": e["ru_nominative"],
+                        "ru_en": english, "isp_id": e["id"],
+                    })
+                    keys[key] = sid
+                    added += 1
+                self.db.add_feast(sid, m, d, occ, "ispovednik", commit=False)
+                row = {"id": sid, "key": key, "name": english, "core": H.core_name(english), "kind": kind,
+                       "az_slug": "", "ru_text": e["ru"], "isp_id": e["id"]}
+                idx.setdefault((m, d), []).append(row)
+                first = IS.caps(e["ru"])[:1]
+                if first and sid not in pooled:
+                    pooled.add(sid)
+                    pool.setdefault(first[0], []).append(row)
+            else:
+                skipped += 1
+                continue
+            by_isp.setdefault(e["id"], sid)
+            self.db.put_src_title("ispovednik", m, d, e["id"], sid)
+            if i % 100 == 0:
+                self.db.commit()
+        self.db.commit()
+        rep.progress(24, 24, "")
+        rep.log(f"Ispovednik: {matched} matched to known saints, {added} new saints added, "
+                f"{skipped} feasts, icons, days of remembrance and relics of unknown saints left out")
+
+    def _isp_english(self, english: str, cands: list[dict]) -> int | None:
+        """The saint among `cands` that the glossary's English for an Ispovednik row names: as the
+        other stages match, or by the first name as Russian and Greek spell it (Filofei / Philothea)
+        with a place or an epithet in common."""
+        sid = self._match_on_day(english, cands)
+        if sid is not None or not cands:
+            return sid
+        key = _greek_key(H.first_name(H.match_core(english)))
+        if len(key) < 3:
+            return None
+        _f, others = _name_parts(english)
+        same = [c for c in cands if _greek_key(H.first_name(H.match_core(c["name"]))) == key]
+        hits = [c for c in same if any(_tok_eq(t, u) for t in others for u in _name_parts(c["name"])[1])]
+        return hits[0]["id"] if len(hits) == 1 else None
+
+    def _isp_russian_day(self, ents: list[dict], day: list[dict], by_isp: dict[str, int]) -> dict[str, int]:
+        """{Ispovednik id: saint} for one day's rows not linked yet, matched by their Russian names to
+        the saints that have one (a saint there may be a group here)."""
+        people = {"saint", "group"}
+        pairs = []
+        for e in ents:
+            if e["id"] in by_isp or self.db.src_title("ispovednik", e["month"], e["day"], e["id"]):
+                continue
+            kind = IS.kind_of(e)
+            pairs.append((e, [c for c in day
+                              if c.get("ru_text") and (c["kind"] == kind or {c["kind"], kind} <= people)]))
+        return IS.assign_russian(pairs)
 
     # ------------------------------------------------------------ wikipedia calendar
     def _stage_wikical(self, rep: Report) -> None:
@@ -1093,13 +1318,15 @@ class Syncer:
 
     def polish_names(self, rep: Report) -> int:
         """Background step: machine-translate the Russian titles of entries that
-        only Azbuka Very knows and Wikidata could not name in English."""
-        if not (self.cfg["use_azbyka"] and self.tr.available()):
+        only the Russian calendars (Azbuka Very, Ispovednik) know and Wikidata could
+        not name in English."""
+        if not ((self.cfg["use_azbyka"] or self.cfg["use_ispovednik"]) and self.tr.available()):
             return 0
+        only = ",".join(f"'{x}'" for x in RUSSIAN_ONLY)
         with self.db.lock:
             rows = [dict(r) for r in self.db.con.execute(
                 "SELECT id, name, ru_text, sources, kind FROM saints WHERE ru_text!='' AND ru_mt=0 "
-                "AND sources='|azbyka|' AND enrich_state=2 AND kind IN ('saint','group')").fetchall()]
+                f"AND sources IN ({only}) AND enrich_state=2 AND kind IN ('saint','group')").fetchall()]
         if not rows:
             return 0
         rep.stage(f"Translating Russian names ({self.tr.backend})")
@@ -1222,7 +1449,7 @@ class Syncer:
                 if gap <= 3:
                     score += 2
                     year_close = True
-            elif died and s.get("century") is not None and s.get("century_src") in ("calendar", "azbyka"):
+            elif died and s.get("century") is not None and s.get("century_src") in ("calendar", "azbyka", "ispovednik"):
                 if abs(H.year_to_century(died[0]) - s["century"]) >= 2:
                     continue
             if strict:
@@ -1458,7 +1685,7 @@ class Syncer:
             upd["image"] = img
         upd["sitelinks"] = dumps(S.sitelinks(ent))
         # Russian-only entries: replace the rough rendering with Wikidata's English name
-        if s["sources"] == "|azbyka|" and en_label and not has_cyrillic(en_label) and not s["ru_mt"]:
+        if russian_only(s["sources"]) and en_label and not has_cyrillic(en_label) and not s["ru_mt"]:
             title = ru.title_of(s["ru_text"])[0]
             if s["kind"] != "group":
                 upd["name"] = f"{title} {en_label}".strip()

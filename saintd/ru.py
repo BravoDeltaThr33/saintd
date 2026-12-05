@@ -36,6 +36,13 @@ TITLES: dict[str, tuple[str, str | None, bool]] = {
     "бессрр.": ("Unmercenaries", None, True), "бессребр.": ("Unmercenary", None, False),
     "страстотерпца": ("Passion-bearer", "Male", False), "страстотерпцев": ("Passion-bearers", None, True),
     "новомч.": ("New Martyr", "Male", False), "новосщмч.": ("New Hieromartyr", "Male", False),
+    # more New Martyrs, as the Ispovednik calendar names them (ispovednik.clean spells them so)
+    "новомц.": ("New Martyr", "Female", False), "новомчч.": ("New Martyrs", None, True),
+    "новомцц.": ("New Martyrs", "Female", True), "новосщмчч.": ("New Hieromartyrs", None, True),
+    "новопрмч.": ("New Venerable-martyr", "Male", False), "новопрмц.": ("New Venerable-martyr", "Female", False),
+    "новопрмчч.": ("New Venerable-martyrs", None, True), "новопрмцц.": ("New Venerable-martyrs", "Female", True),
+    "новоисп.": ("New Confessor", None, False), "первомч.": ("Protomartyr", "Male", False),
+    "первомц.": ("Protomartyr", "Female", False),
     "праотец": ("Forefather", "Male", False), "праотцев": ("Forefathers", None, True),
 }
 
@@ -44,7 +51,8 @@ ROLE_WORDS: list[tuple[str, str]] = [
     ("патриарха", "Patriarch"), ("папы", "Pope"), ("пресвитера", "Presbyter"), ("пресвитеров", "Presbyters"),
     ("диакона", "Deacon"), ("архидиакона", "Archdeacon"), ("иеромонаха", "Hieromonk"),
     ("иеросхимонаха", "Hieroschemamonk"), ("архимандрита", "Archimandrite"), ("игумена", "Abbot"),
-    ("игумении", "Abbess"), ("монаха", "Monk"), ("монахини", "Nun"), ("затворника", "Recluse"),
+    ("игумении", "Abbess"), ("диаконисы", "Deaconess"), ("диакониссы", "Deaconess"), ("княжны", "Princess"),
+    ("монаха", "Monk"), ("монахини", "Nun"), ("затворника", "Recluse"),
     ("чудотворца", "Wonderworker"), ("юродивого", "Fool-for-Christ"), ("Христа ради юродивого", "Fool-for-Christ"),
     ("исповедника", "Confessor"), ("царя", "King"), ("царицы", "Queen"), ("императора", "Emperor"),
     ("императрицы", "Empress"), ("князя", "Prince"), ("княгини", "Princess"), ("девы", "Virgin"),
@@ -187,6 +195,7 @@ EPITHETS: dict[str, str] = {
     "sirskij": "of Syria", "kostromskoj": "of Kostroma", "vilenskij": "of Vilna", "eleckij": "of Yelets",
     "otrokovica": "", "peterburgskij": "of St Petersburg", "sankt-peterburgskij": "of St Petersburg",
     "efiopskij": "of Ethiopia", "frakijskij": "of Thrace", "kritskij": "of Crete", "kesarijskij": "of Caesarea", "upravda": "", "grecheskaja": "", "starorusskij": "of Staraya Russa",
+    "kitajskij": "of China", "ass": "of Assos",
 }
 
 
@@ -385,13 +394,46 @@ def gender_of(entry: dict, kind: str) -> str:
     return "Male"
 
 
+def _fem_nominative(words: str) -> str:
+    """'Шуйской-Смоленской' -> 'Шуйская-Смоленская' (the name of an icon in its own case)."""
+    return " ".join("-".join(re.sub(r"ой$", "ая", p) for p in w.split("-")) for w in words.split())
+
+
+def icon_names(text: str) -> list[str]:
+    """The names of the icons of the Mother of God in a commemoration, as each is called:
+    'Иконы Божией Матери: Елецкая', 'Иконы Божией Матери "Милостивая"', 'Иверской иконы
+    Божией Матери' and 'Андрониковской (1281-1332) и Якобштадтской (XVII) икон Божией Матери'."""
+    t = re.sub(r"\([^()]*\)|\[[^\]]*\]", " ", strip_stress(text))
+    t = re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"\s+([,:;])", r"\1", t)
+    if not re.search(r"(?i)\bикон", t):
+        return [re.sub(r"^.*?:\s*", "", t)] if t else []     # Azbuka Very gives most by their name alone
+    plural = bool(re.search(r"(?i)\bикон\b", t))
+    adj = r"[А-ЯЁ][А-ЯЁа-яё\-]*(?:ой|ей)"
+    head = re.search(rf"((?:{adj}(?:,\s*|\s+и\s+))*{adj})\s+икон", t)
+    tail = re.search(r"(?i)\bикон\w*\s+(?:Божией\s+Матери|Пресвятой\s+Богородицы)\b[:,]?\s*(?:именуем\w+\s*)?(.*)$", t)
+    rest = tail.group(1).strip(" ,:") if tail else ""
+    quoted = re.findall(r"[«\"“„]([^»\"”“„]+)[»\"”“]", t)
+    if rest and not rest[:1].islower():         # 'Иконы Божией Матери: Тотемская-Суморинская'
+        names = [_fem_nominative(re.sub(r"[«»\"“”„]", "", x)) for x in
+                 (re.split(r",\s*|\s+и\s+", rest) if plural else [rest])]
+    elif head:                                  # 'Андрониковской и Якобштадтской икон Божией Матери'
+        names = [_fem_nominative(x) for x in re.split(r",\s*|\s+и\s+", head.group(1))]
+    elif quoted:
+        names = quoted
+    else:
+        names = [re.sub(r"^.*?:\s*", "", t)]
+    return [n.strip() for n in names if n.strip()]
+
+
 def offline_english(entry: dict, kind: str) -> str:
     """Readable English rendering without any online service."""
     t = entry["ru"]
     if kind == "icon":
-        nm = re.sub(r"^.*?:\s*", "", t)
-        nm = re.sub(r"\([^)]*\)", "", nm).strip()
-        return f"Icon of the Mother of God “{translit(nm)}”" if nm else "Icon of the Mother of God"
+        names = [translit(n) for n in icon_names(t)]
+        if len(names) > 1:
+            return "Icons of the Mother of God " + " and ".join(", ".join(f"“{n}”" for n in names).rsplit(", ", 1))
+        return f"Icon of the Mother of God “{names[0]}”" if names else "Icon of the Mother of God"
     if kind == "feast":
         return _feast_english(t)
     title, _, _ = title_of(t)
@@ -508,16 +550,51 @@ def ru_word_english(word: str) -> str:
     return translit(nom)
 
 
+def _kin(m: re.Match) -> str:
+    """'сестры его' -> 'his sister', 'дщери ее' -> 'her daughter'."""
+    whose = {"его": "his", "ее": "her", "её": "her", "ея": "her", "их": "their"}[m.group(2)]
+    return f"{whose} {dict(брата='brother', сестры='sister', дщери='daughter')[m.group(1)]}"
+
+
+def _disciples(m: re.Match) -> str:
+    """'и учеников его Тимофея' -> 'and his disciples Timothy', 'и 199-ти учеников его' -> 'and his 199 disciples'."""
+    whose = {"его": "his", "ее": "her", "её": "her", "их": "their"}[m.group(2)]
+    many = m.group(1) or m.group(0).split()[-2].startswith(("учеников", "учениц"))
+    return f"{whose} {m.group(1) + ' ' if m.group(1) else ''}{'disciples' if many else 'disciple'}"
+
+
 _PHRASES = [
     (r"Собор вселенских учителей и святителей", "Synaxis of the Ecumenical Teachers and Hierarchs:"),
     (r"(?i)преподобных отец", "Venerable Fathers"), (r"убиенных|избиенных", "slain"),
     (r"в Синае и Раифе", "at Sinai and Raithu"), (r"Мир Ликийских", "of Myra in Lycia"),
     (r"(?i)правоверного", ""), (r"(?i)святых отцов", "Holy Fathers"),
-    (r"и иже с (?:ним|нею|ними):?", "and those with them:"), (r"(?i)сотника", "the Centurion"),
-    (r"Перенесение мощей", "Translation of the Relics of"), (r"(?:второе |первое )?[Оо]бретение мощей", "Uncovering of the Relics of"),
+    (r"и иже с (?:ними|нею|ним)\b:?", "and those with them:"), (r"(?i)сотника", "the Centurion"),
+    (r"\bи иных (\d+)(?:-(?:ти|ми|х|и))?(?=\s+[а-яё])", r"and \1 other"),
+    (r"\bи иных (\d+)(?:-(?:ти|ми|х|и))?", r"and \1 others"), (r"\bи иных\b", "and others"),
+    (r"при Юлиане Отступнике", "under Julian the Apostate"), (r"\bбрата Господня\b", "brother of the Lord"),
+    (r"\bв церкви сожж[её]нн?ых\b", "burned in their church"),
+    (r"\bапостола и евангелиста\b", "the Apostle and Evangelist"),
+    (r"\bи ин\.\s*(\d+)", r"and \1 other"),
+    (r"(?i)\bсвв?\.\s+отц[оеё]в семи [Вв]селенских [Сс]оборов", "Holy Fathers of the Seven Ecumenical Councils"),
+    (r"Свв?\.\s+Царственных\s+(?:мчч|страстотерпцев)\.?", "Holy Royal Martyrs"),
+    (r"при боксерском восстании", "in the Boxer Uprising"),
+    (r"(?:(\d+)(?:-(?:ти|ми|х|и))?\s+)?\bучени(?:ка|цы|ков|ц) (его|ее|её|их)\b", _disciples),
+    (r"\bученик(?:а|ицы)\b", "disciple of"), (r"\bучени(?:ков|ц)\b", "disciples of"),
+    (r"\bВел\.", "Великого"), (r"\bвеликого князя\b", "Grand Prince"), (r"\bвеликой княгини\b", "Grand Princess"),
+    (r"\bвеликих князей\b", "Grand Princes"), (r"\bв схиме\b", "in the schema"),
+    (r"\bво св\.\s*[Кк]рещении\b", "in Holy Baptism"),
+    (r"\(Бли?ж(?:н)?\.\s*пещ\.\)", "in the Near Caves"), (r"\(Дал(?:ьн)?\.\s*пещ\.\)", "in the Far Caves"),
+    (r"\bБолг\.", "of Bulgaria"), (r"\bСерб\.", "of Serbia"), (r"\bГруз\.", "of Georgia"),
+    (r"\bРум(?:ын)?\.", "of Romania"), (r"\bГреч\.", "of Greece"), (r"\bФранц\.", "of France"),
+    (r"(?:[Вв]торое |[Пп]ервое )?[Пп]еренесение мощей", "Translation of the Relics of"),
+    (r"(?:[Вв]торое |[Пп]ервое )?[Оо]бретение мощей", "Uncovering of the Relics of"),
     (r"Преставление", "Repose of"), (r"^Память", "Commemoration of"), (r"^Собор", "Synaxis of"),
     (r"в Ближних пещерах", "in the Near Caves"), (r"в Дальних пещерах", "in the Far Caves"),
     (r"от 70-ти|от 70", "of the Seventy"), (r"и с ними", "and with them"), (r"и с ним", "and with him"),
+    (r"\b(брата|сестры|дщери) (его|ее|её|ея|их)\b", _kin),
+    (r"\bапостола от 12-ти\b", "Apostle"),
+    (r"\bсестры(?=\s+(?:[а-яё]+\.|апостола|святителя|Apostle))", "sister of"),
+    (r"\bдщери(?=\s+(?:[а-яё]+\.|царя|императора|апостола))", "daughter of"),
     (r"сыновей его", "his sons"), (r"брата", "brother of"), (r"Христа ради юродивого", "Fool-for-Christ"),
     (r"(\d+)-ти мучеников", r"\1 martyrs"), (r"(?i)мучеников", "Martyrs"), (r"(?i)мучениц", "Women Martyrs"),
     (r"(?i)святых", "Saints"), (r"трех чад ее", "her three children"), (r"чад", "children"),
@@ -526,14 +603,36 @@ _PHRASES = [
     (r"\bматери\b", "mother of"), (r"\bдочери\b", "daughter of"), (r"\bотроковицы\b", ""),
     (r"\bв миру\b", "in the world"), (r"\bво [Сс]вятом [Кк]рещении\b", "in Holy Baptism"),
     (r"\bв [Кк]рещении\b", "in Baptism"),
+    (r"(\d+)-(?:ти|ми|х|и)\b", r"\1"), (r"(?i)\bиереев\b", "Priests"), (r"(?i)\bдиаконов\b", "Deacons"),
+    (r"(?i)\b(?:монахов|иноков)\b", "Monks"), (r"(?i)\bмирян\b", "Laymen"),
 ]
 _ROLES = {k.lower(): v for k, v in ROLE_WORDS}
+
+
+_CHURCH_NOTES = {"груз.", "серб.", "болг.", "рум.", "румын.", "греч.", "франц."}
+
+
+def _dropped_note(inner: str) -> bool:
+    """Is a note in brackets one the English name leaves out: a date ('ок. 1053', 'нач. IV',
+    'VI–V вв. до Р. Х.', 'кон. ХV' with a Cyrillic Х) or the church that keeps the day ('Груз.')?"""
+    low = inner.strip().lower()
+    if re.search(r"\d", low) or low in _CHURCH_NOTES:
+        return True
+    t = re.sub(r"до\s*р\.?\s*х\.?", " ", low)
+    t = re.sub(r"(?<![а-яё])(?:не\s+(?:позже|позднее|ранее)|начало|конец|середина|нач|кон|сер|пол|ок|втор|перв|"
+               r"после|до|вв|в|гг|г)(?![а-яё])\.?", " ", t)
+    return bool(re.search(r"[ivxlхі]", t)) and not re.sub(r"[\sivxlхі,–—\-/.]", "", t)
+
+
+_OCCASION_NOTE = re.compile(r"^(.+?)\s*\(((?:второе |первое )?обретение мощей|перенесение мощей)\)")
 
 
 def ru_text_english(text: str) -> str:
     """Word-by-word English rendering of a Russian commemoration title."""
     t = strip_stress(text)
-    t = re.sub(r"\((?:[^()]*\d[^()]*|[IVXL\s–-]+|Груз\.|Серб\.|Болг\.|Рум\.|Греч\.)\)", "", t)
+    t = re.sub(r"[(\[]([^()\[\]]*)[)\]]", lambda m: " " if _dropped_note(m.group(1)) else m.group(0), t)
+    # 'Прп. Никандра Псковского (обретение мощей)' reads 'Обретение мощей прп. Никандра Псковского'
+    t = _OCCASION_NOTE.sub(lambda m: m.group(2)[:1].upper() + m.group(2)[1:] + " " + m.group(1), t)
     for rx, rep in _PHRASES:
         t = re.sub(rx, rep, t)
     out: list[str] = []
@@ -558,11 +657,13 @@ def ru_text_english(text: str) -> str:
         else:
             continue  # unknown lower-case Russian word: omit rather than show gibberish
     s = " ".join(x for x in out if x)
+    s = re.sub(r"\(\s*\)", "", s)                  # brackets whose words were all left out
     s = re.sub(r"\s+([,:;)])", r"\1", s)
     s = re.sub(r"\(\s+", "(", s)
-    s = re.sub(r",\s*,", ",", s)
-    s = re.sub(r"\(\s*\)", "", s)
-    s = re.sub(r"\s{2,}", " ", s).strip(" ,:;")
+    s = re.sub(r"([,:;])(?:\s*[,:;])+", r"\1", s)
+    s = re.sub(r"\s{2,}", " ", s)
+    s = re.sub(r"(?:\s+(?:and|with|in))+(?=[,:;)]|$)", "", s)    # 'and' with nothing after it
+    s = re.sub(r"([,:;])(?:\s*[,:;])+", r"\1", s).strip(" ,:;")
     s = re.sub(r"Synaxis of (?:of )?(\w+?)(?:sky|skikh|kikh)? Saints", r"Synaxis of the Saints of \1", s)
     s = re.sub(r"Synaxis of of ", "Synaxis of ", s)
     s = re.sub(r"Repose of,? (?:second |first )?Uncovering of the Relics of", "Repose and Uncovering of the Relics of", s)

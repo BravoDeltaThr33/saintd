@@ -402,6 +402,7 @@ class IconView(ModalScreen):
         from rich.text import Text
 
         from .. import narration as N
+        from ..db import hymns_of
         from ..graphics import SaintIcon
         from .common import short_name
         ctx = self.app.ctx
@@ -419,14 +420,14 @@ class IconView(ModalScreen):
         facts = [x for x in (info["lived"], info["where"], ", ".join(info["kinds"])) if x]
         if facts:
             t.append(f" {g['sep']} ".join(facts) + "\n", style="dim")
-        hymns = sorted((x for x in ctx.db.stories(self.sid) if x["source"] == "htc-hymn"), key=lambda x: x["title"])
+        hymns = hymns_of(ctx.db.stories(self.sid))
         for h in hymns:
             t.append(f"\n{g['hymn']} {N.hymn_heading(h).upper()}\n", style=f"bold {theme.secondary}")
             for line in [p.strip() for p in h["html"].replace("//", "/").split("/") if p.strip()]:
                 t.append(line + "\n", style="italic")
         if not hymns:
-            t.append("\nThe troparion and kontakion appear here once the Holy Trinity calendar has them "
-                     "(open the saint in Focus while online).", style="dim italic")
+            t.append("\nThe troparion and kontakion appear here once the Holy Trinity calendar or the Ispovednik "
+                     "calendar has them (open the saint in Focus while online).", style="dim italic")
         if info["icon_credit"]:
             t.append(f"\n\nIcon: {info['icon_credit']}", style="dim italic")
         self.query_one("#iv-text", Static).update(t)
