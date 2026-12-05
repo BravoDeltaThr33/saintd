@@ -332,8 +332,16 @@ class StatusBar(Horizontal):
             t.append(f" {k} ", style="reverse bold")
             t.append(f" {v} ")
         if extra and (width >= 170 or strip):
-            t.append("  " + extra, style="dim")
-        t.no_wrap, t.overflow = True, "ellipsis"
+            # the page's keys, as many whole ones as fit beside the build / linking status
+            room = width - t.cell_len - getattr(self, "_sync_need", 12) - 2
+            shown: list[str] = []
+            for part in (p.strip() for p in extra.split("  ")):
+                if part and cell_len("  ".join([*shown, part])) <= room:
+                    shown.append(part)
+                elif part:
+                    break
+            if shown:
+                t.append("  " + "  ".join(shown), style="dim")
         try:
             set_content(self.query_one("#sb-keys", Static), t)
         except NoMatches:
@@ -342,7 +350,13 @@ class StatusBar(Horizontal):
     def on_resize(self) -> None:
         self.set_keys(getattr(self, "_extra", ""))
 
-    def set_sync(self, text: Text | str) -> None:
+    def set_sync(self, text: Text | str, keep: int | None = None) -> None:
+        """The build / linking status on the right. The page's keys leave room for its
+        first `keep` cells (all of it when not given); the rest shows where it fits."""
+        need = (cell_len(str(text)) if keep is None else keep) + 4          # its padding, and … after it
+        if need != getattr(self, "_sync_need", None):
+            self._sync_need = need
+            self.set_keys(getattr(self, "_extra", ""))
         try:
             set_content(self.query_one("#sb-sync", Static), text, layout=False)
         except NoMatches:          # shutting down

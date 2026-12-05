@@ -208,7 +208,7 @@ RichLog {
 #cal { margin-top: 0; }
 #cal-legend { height: 3; margin-top: 1; }
 .-fill #cal-legend { margin-top: 0; }
-#day-info { height: 10; margin-top: 1; color: $foreground 90%; }
+#day-info { height: 10; margin-top: 1; color: $foreground 90%; text-wrap: nowrap; text-overflow: ellipsis; }
 #ahead-panel { height: auto; }
 #ahead { height: 16; margin-top: 0; }
 #day-panel { width: 1fr; height: auto; margin-right: 1; }
@@ -247,6 +247,7 @@ RichLog {
 .-fill #spot-panel { height: 3fr; }
 .-fill #spot-text { height: 1fr; min-height: 3; }
 .-fill #gospel-panel { height: 2fr; min-height: 7; }
+.-fill #spot-buttons { dock: bottom; }        /* always in view, however short the window */
 /* a three-column dashboard from 120 columns: a narrower saint of the day */
 .-fill.-medium #home-right, .-fill.-narrow #home-right { width: 44; }
 .-fill.-medium #spot-icon, .-fill.-narrow #spot-icon { width: 16; height: 8; }
@@ -412,8 +413,9 @@ VoicePicker { align: center middle; background: $background 70%; }
     background: $surface;
     color: $foreground;
 }
-#sb-keys { width: auto; color: $secondary; }
-#sb-sync { width: 1fr; color: $accent; padding: 0 1 0 2; text-align: right; }
+#sb-keys { width: auto; color: $secondary; text-wrap: nowrap; text-overflow: clip; }
+#sb-sync { width: 1fr; color: $accent; padding: 0 1 0 2; text-align: right; text-wrap: nowrap;
+           text-overflow: ellipsis; }
 
 /* ---------------------------------------------------------------- modal */
 ConfirmWipe { align: center middle; background: $background 70%; }

@@ -25,8 +25,8 @@ HELP = """\
 | **F3** | Focus: the saint you opened |
 | **F4** | Settings |
 | **/** | Jump to the search box |
-| **?** | This help (press again or Esc to close) |
-| **Esc** | Put the cursor on the tabs (Tab, Shift+Tab, {updown} move, or ← → when the tabs run along the top; Enter or {right} opens the tab, or ↓ along the top) |
+| **?** | This help (**?**, Esc or Q closes it) |
+| **Esc** | Put the cursor on the tabs: Tab, Shift+Tab or {updown} move between them (← → when they run along the top); Enter or {right} (↓ along the top) steps into the page |
 | **Ctrl+B** | Build or update the directory |
 | **Ctrl+Q** | Quit |
 | **P** | Listen: read aloud what the page offers — press again to pause or resume (see below) |
@@ -163,9 +163,23 @@ def help_text(g: dict) -> str:
     return text
 
 
+# The keys that work everywhere, for the windows that only show something (Help, the
+# readings, the icon view): a dialog doesn't pass its keys on to the app's own bindings.
+# The reading keys leave the window open; / closes it for the search box.
+VIEW_KEYS = [
+    Binding("slash", "app.search_box", show=False),
+    Binding(keys("p"), "app.listen", show=False),
+    Binding(keys("x"), "app.stop_reading", show=False),
+    Binding("comma,less_than_sign", "app.read_skip(-1)", show=False),
+    Binding("full_stop,greater_than_sign", "app.read_skip(1)", show=False),
+    Binding("plus,equals_sign", "app.read_speed(1)", show=False),
+    Binding("minus", "app.read_speed(-1)", show=False),
+]
+
+
 class HelpScreen(ModalScreen):
     BINDINGS = [Binding("escape", "dismiss", show=False), Binding("question_mark", "dismiss", show=False),
-                Binding(keys("q"), "dismiss", show=False), Binding("f1", "dismiss", show=False)]
+                Binding(keys("q"), "dismiss", show=False), Binding("f1", "dismiss", show=False), *VIEW_KEYS]
 
     def compose(self) -> ComposeResult:
         with Vertical(id="help-box"):
@@ -182,7 +196,8 @@ class HelpScreen(ModalScreen):
 class ReadingsScreen(ModalScreen):
     """The day's Epistle and Gospel (and any other readings) with their text."""
 
-    BINDINGS = [Binding("escape", "dismiss", show=False), Binding(keys("q", "s"), "dismiss", show=False)]
+    BINDINGS = [Binding("escape", "dismiss", show=False), Binding(keys("q", "s"), "dismiss", show=False),
+                Binding("question_mark", "app.help", show=False), *VIEW_KEYS]
 
     def __init__(self, day: dt.date, data: dict) -> None:
         super().__init__()
@@ -382,7 +397,8 @@ class IconView(ModalScreen):
     """The saint's icon as large as the window allows (in its gilded frame wherever
     pictures are shown), with the troparion and kontakion beside it."""
 
-    BINDINGS = [Binding("escape", "dismiss", show=False), Binding(keys("v", "q"), "dismiss", show=False)]
+    BINDINGS = [Binding("escape", "dismiss", show=False), Binding(keys("v", "q"), "dismiss", show=False),
+                Binding("question_mark", "app.help", show=False), *VIEW_KEYS]
 
     def __init__(self, sid: int) -> None:
         super().__init__()
@@ -396,7 +412,7 @@ class IconView(ModalScreen):
             with VerticalScroll(id="iv-side"):
                 yield Headpiece(id="iv-cross")            # the cross above the hymns
                 yield Static(id="iv-text")
-        yield Static("Esc or V closes", id="iv-close", classes="hint")
+        yield Static(f"Esc, V or Q closes {glyphs(self.app)['sep']} P listens", id="iv-close", classes="hint")
 
     def on_mount(self) -> None:
         from rich.text import Text
