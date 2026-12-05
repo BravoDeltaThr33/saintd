@@ -175,8 +175,9 @@ class SettingsPane(LazyPage, VerticalScroll):
             row.compose_add_child(Switch(value=bool(cfg[key]), id=f"sw-{key}", classes="mini"))
             row.compose_add_child(Label(text, classes="sw-label"))
             src.compose_add_child(row)
-        src.compose_add_child(Static("Turning a calendar source on or off takes effect at the next Build / update; "
-                                     "the life sources are used the next time you open a saint.", classes="hint"))
+        src.compose_add_child(Static("A calendar switch takes effect at the next Build / update, a life or text "
+                                     "switch the next time you open a saint. What a source has already added "
+                                     "stays until the directory is rebuilt (saintd --rebuild).", classes="hint"))
         yield src
         # ------------------------------------------------------- translation
         tr = Vertical(id="set-tr", classes="panel")

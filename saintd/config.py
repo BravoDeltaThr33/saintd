@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .system import MACOS, WINDOWS
+from .term import GRAPHICS_MODES
 
 
 def _xdg(var: str, fallback: str) -> Path:
@@ -90,7 +91,7 @@ DEFAULTS: dict[str, Any] = {
     "use_htc": True,                # Holy Trinity calendar: English lives, troparia and kontakia
     "use_orthodoxwiki": True,       # OrthodoxWiki articles when Wikipedia has none
     "show_icons": True,             # download and show icons of the saints
-    "graphics": "auto",             # auto | kitty | sixel | blocks | off
+    "graphics": "auto",             # auto | kitty | iterm | sixel | blocks | off
     "translator": "mymemory",       # mymemory | lingva | libretranslate | ollama | off
     "mymemory_email": "",
     "lingva_url": "https://lingva.ml",
@@ -114,7 +115,7 @@ DEFAULTS: dict[str, Any] = {
 
 TRANSLATORS = ["mymemory", "lingva", "libretranslate", "ollama", "off"]
 _CHOICES = {"translator": TRANSLATORS, "calendar": ["new", "old"], "glyphs": ["unicode", "ascii"],
-            "graphics": ["auto", "kitty", "sixel", "blocks", "off"],
+            "graphics": ["auto", *GRAPHICS_MODES],
             "tts_engine": ["auto", *TTS_ENGINES]}
 
 

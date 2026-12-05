@@ -5,6 +5,7 @@ life, the Gospel and Epistle, and the feasts and fasts ahead."""
 from __future__ import annotations
 
 import datetime as dt
+import textwrap
 import time
 
 from rich.table import Table
@@ -39,6 +40,40 @@ def church_date(civil: dt.date, calendar: str) -> tuple[int, int]:
     if calendar == "old":
         return S.civil_to_church(civil)
     return civil.month, civil.day
+
+
+class SpotButtons(Horizontal):
+    """The saint of the day's buttons, in fewer words when the panel is too narrow for them all."""
+
+    WORDS = {"spot-open": ("Read the full life", "Full life"), "random": ("Random saint", "Random")}
+
+    @staticmethod
+    def need(labels) -> int:
+        """Cells a row of compact buttons takes: each at least 9 wide, a space before each."""
+        return sum(1 + max(9, len(lb) + 2) for lb in labels)
+
+    def on_resize(self) -> None:
+        self.fit()
+
+    def fit(self) -> None:
+        short = self.size.width < self.need([w[0] for w in self.WORDS.values()] + ["Listen"])
+        changed = False
+        for bid, words in self.WORDS.items():
+            try:
+                b = self.query_one(f"#{bid}", Button)
+            except Exception:
+                continue
+            label = words[1] if short else words[0]
+            if str(b.label) != label:
+                b.label = label
+                changed = True
+        if changed:                                    # a button is as wide as its words
+            self.call_after_refresh(self._relayout)
+
+    def _relayout(self) -> None:
+        for b in self.query(Button):
+            b.refresh(layout=True)
+        self.refresh(layout=True)
 
 
 class HomePane(VerticalScroll):
@@ -80,7 +115,7 @@ class HomePane(VerticalScroll):
                         yield Static(id="spot-name")
                     yield FitText(id="spot-text")
                     yield Static(id="spot-hymn")
-                    with Horizontal(classes="btn-row", id="spot-buttons"):
+                    with SpotButtons(classes="btn-row", id="spot-buttons"):
                         yield Button("Read the full life", id="spot-open", variant="primary", compact=True)
                         yield Button("Listen", id="spot-listen", compact=True)
                         yield Button("Random saint", id="random", compact=True)
@@ -251,6 +286,9 @@ class HomePane(VerticalScroll):
         self._list_shown = key
 
     DAY_INFO_LINES = 10            # #day-info has a fixed height: no re-layout, no jumping panels
+    # when the day says more than fits, lines go in this order (part, lines it keeps)
+    DAY_INFO_CUTS = (("title", 1), ("feast2", 1), ("readings", 2), ("bits", 2), ("feast1", 1), ("readings", 1),
+                     ("feast2", 0), ("title", 0), ("bits", 1), ("oldcal", 0), ("hint", 0), ("bits", 0))
 
     def show_day_info(self, day: dt.date) -> None:
         g = glyphs(self.app)
@@ -258,59 +296,78 @@ class HomePane(VerticalScroll):
         cal = self.app.ctx.cfg["calendar"]
         w = self.query_one("#day-info", Static)
         width = max(20, w.content_size.width or 30)
-        lines: list[tuple[str, str]] = [(f"{WEEKDAYS[day.weekday()]}, {day.day} {MONTHS[day.month - 1]} {day.year}",
-                                         "bold")]
+
+        def wrap(txt: str, indent: str = "  ", room: int = 0) -> list[str]:
+            """A line of the day, wrapped to the width (lines after the first indented)."""
+            return textwrap.wrap(txt, room or width, subsequent_indent=indent, break_on_hyphens=False) or [""]
+
+        parts: dict[str, tuple[list[str], str]] = {}         # in the order shown: lines and style
+        parts["date"] = (wrap(f"{WEEKDAYS[day.weekday()]}, {day.day} {MONTHS[day.month - 1]} {day.year}"), "bold")
         cm, cd = church_date(day, cal)
         if cal == "old":
-            lines.append((f"Church date {cd} {MONTHS[cm - 1]} (Old Cal.)", "dim"))
+            txt = f"Church date {cd} {MONTHS[cm - 1]} (Old Cal.)"
+            parts["oldcal"] = (wrap(txt if len(txt) <= width else f"Church date: {cd} {MONTHS[cm - 1]}"), "dim")
         else:
             oc_m, oc_d = S.civil_to_church(day)
-            lines.append((f"Old Calendar: {oc_d} {MONTHS[oc_m - 1]}", "dim"))
+            parts["oldcal"] = (wrap(f"Old Calendar: {oc_d} {MONTHS[oc_m - 1]}"), "dim")
         season = paschalion.season(day, cal)
         if data is None and day in self._day_failed and day not in self._day_loading:
             if season:
-                lines.append((season[:1].upper() + season[1:], "italic"))
-            lines += [("Feasts, fast and readings", "dim italic"), ("are shown when online.", "dim italic")]
+                parts["title"] = (wrap(season[:1].upper() + season[1:]), "italic")
+            parts["bits"] = (wrap("Feasts, fast and readings are shown when online.", ""), "dim italic")
         elif data is None:
-            lines.append(("Loading feasts and readings…", "dim italic"))
+            parts["bits"] = (wrap("Loading feasts and readings…", ""), "dim italic")
         else:
             titles = N.day_titles(data)
             feasts = N.day_feasts(data)
-            rank = int(data.get("feast_level") or 0)
+            rank = S.feast_rank(data)
             sign = g.get(f"rank{rank}", g["item"]) if rank >= 2 else g["item"]
             for i, f in enumerate(feasts[:2]):
-                lines.append((f"{sign if i == 0 else ' '} {f}", "bold"))
+                parts[f"feast{i + 1}"] = (wrap(f"{sign if i == 0 else ' '} {f}"), "bold")
             if not feasts and rank >= 2:
-                lines.append((f"{sign} {RANK_NAMES.get(rank, '')} service", "bold"))
+                parts["feast1"] = (wrap(f"{sign} {RANK_NAMES.get(rank, '')} service"), "bold")
             if titles:
-                lines.append((titles[0], "italic"))
-            bits = []
-            if data.get("tone"):
-                bits.append(f"Tone {data['tone']}")
+                parts["title"] = (wrap(titles[0]), "italic")
+            bits = []                                    # the fast first: its rule matters most
             fast = data.get("fast_level_desc") or ""
             exc = data.get("fast_exception_desc") or ""
             if fast:
                 bits.append(fast + (f" ({exc.lower()})" if exc and fast != "No Fast" else ""))
-            if season and season.lower() not in " ".join(titles).lower():
+            if season and season.lower() not in " ".join([*titles, fast]).lower():
                 bits.append(season[:1].upper() + season[1:])
+            if data.get("tone"):
+                bits.append(f"Tone {data['tone']}")
             colour, _ = liturgical_colour(day, cal)
             bits.append(f"{colour} vestments")
-            lines += [(x, "") for x in pack(bits, width, sep=f" {g['sep']} ")]
+            parts["bits"] = ([x for line in pack(bits, width, sep=f" {g['sep']} ") for x in wrap(line)], "")
             readings = [r.get("display", "") for r in (data.get("readings") or []) if r.get("display")]
             if readings:
-                packed = pack(readings, width - 2, sep=f" {g['sep']} ")
-                room = max(1, self.DAY_INFO_LINES - len(lines) - 1)
-                if len(packed) > room:
-                    packed = packed[:room]
-                    packed[-1] = packed[-1].rstrip() + " …"
-                for i, x in enumerate(packed):
-                    lines.append((f"{g['book']} {x.strip()}" if i == 0 else f"  {x.strip()}", ""))
-                lines.append((f"S opens them {g['sep']} P listens", "dim"))
+                packed = [x for line in pack(readings, width - 2, sep=f" {g['sep']} ")
+                          for x in wrap(line.strip(), "", width - 2)]
+                parts["readings"] = ([f"{g['book'] if i == 0 else ' '} {x.strip()}" for i, x in enumerate(packed)], "")
+                parts["hint"] = ([f"S opens them {g['sep']} P listens"], "dim")
+        # the date, the first feast and the readings always show; the rest gives way in DAY_INFO_CUTS order
+        cut: set[str] = set()
+        for key, keep in self.DAY_INFO_CUTS:
+            while sum(len(v[0]) for v in parts.values()) > self.DAY_INFO_LINES and key in parts \
+                    and len(parts[key][0]) > keep:
+                parts[key][0].pop()
+                cut.add(key)
+                if not parts[key][0]:
+                    del parts[key]
         t = Text(no_wrap=True, overflow="ellipsis")
-        for i, (txt, st) in enumerate(lines[:self.DAY_INFO_LINES]):
-            if i:
-                t.append("\n")
-            t.append(txt, style=st)
+        n = 0
+        for key, (lines, st) in parts.items():
+            for i, txt in enumerate(lines):
+                if key in cut and i == len(lines) - 1:              # more was there
+                    if len(txt) + 2 > width:
+                        txt = txt[:width - 2]
+                        txt = txt.rsplit(" ", 1)[0] if " " in txt.strip() else txt
+                    txt = txt.rstrip() + " …"
+                if n:
+                    t.append("\n")
+                t.append(txt, style=st)
+                n += 1
         set_content(w, t, layout=False)
 
     # -- the days ahead

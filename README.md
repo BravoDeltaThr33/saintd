@@ -22,6 +22,19 @@ F1 Home  F2 Search  F3 Focus  F4 Settings  P listen  ? Help  / search box  Esc t
 | **The icon view (V)** | **Settings** |
 | ![Icon view](docs/iconview.png) | ![Settings](docs/settings.png) |
 
+## What's new in 2.8.1
+
+Every key, button and setting was checked against the Help, the status bar and this README. Fixed:
+
+- **P and the other reading keys, / and ?** work in the Help, the Scripture readings and the icon view, which stay
+  open while you listen.
+- **The Saint of the Day's buttons** are always in view (120×30 hid them; small terminals cut one off).
+- **The status bar** shows whole keys and always leaves room for the build's progress.
+- **Home's day details** keep the readings and "S opens them" in view on busy days and name the fast season once;
+  the great feasts of the Lord and of the Theotokos carry the ⊕ sign.
+- **Settings** remembers the iTerm2 pictures choice, and **Sources** says when a switch takes effect (what a source
+  has added stays until `saintd --rebuild`).
+
 ## What's new in 2.8
 
 - **A new source, the Ispovednik Orthodox Calendar** (Russian, Old Calendar): more saints of the Russian calendar, and
@@ -30,20 +43,9 @@ F1 Home  F2 Search  F3 Focus  F4 Settings  P listen  ? Help  / search box  Esc t
 - **Clearer English names** for saints known only from the Russian calendars: companions and disciples, sisters and
   daughters, deaconesses, princesses and abbesses, and the finding of relics now read as they should.
 
-## What's new in 2.7
-
-- **The best pictures in every terminal**, as near to Kitty and Ghostty as each allows: true images through iTerm2
-  inline images or Sixel in many more terminals and through tmux, finer colour blocks (sextants) elsewhere, all with
-  the kiot, the cross and the eagle's pulse, and no flicker ([which terminal gets what](#pictures-in-your-terminal)).
-- **Truer colours:** 24-bit wherever the terminal has it, even over ssh or in tmux, and elsewhere the nearest of 256
-  by eye, so the earthy schemes no longer turn black or bright.
-- **Settings → Display & Pictures** offers iTerm2 inline images and applies a new choice without a restart; its
-  terminal report (and `saintd --terminal`) gives tips for better pictures.
-- **Fixes:** text colours in mlterm; tmux no longer takes saintd's question to the terminal for a pane title.
-- **2.7.1:** a shorter README.
-
-Earlier: **2.6** saintd.exe and `saintd --window`; **2.5** macOS and Windows; **2.4** more saints, from Wikidata;
-**2.3** the eagle of the Church of Greece and the gilded kiot.
+Earlier: **2.7** the best pictures in every terminal, and truer colours; **2.6** saintd.exe and `saintd --window`;
+**2.5** macOS and Windows; **2.4** more saints, from Wikidata; **2.3** the eagle of the Church of Greece and the gilded
+kiot.
 
 ## Install
 
@@ -121,7 +123,7 @@ directory, settings, saved and linked saints and voices are kept.
 The **tab column** has the cursor at start: **Tab / Shift+Tab** (or ↑ ↓) move between tabs, **Enter** (or →) steps
 into the page and **Esc** comes back; the open page's own keys (T, N, [ ], …) work there too. **F1–F4** open a tab
 from anywhere. The layout adapts from 80×24 up: below 180 columns or 44 rows the tabs run in a strip under the title
-bar (**← →** move, **↓** steps in) and the status bar shows the page's keys.
+bar (**← →** move, **↓** steps in) and the status bar shows as many of the page's keys as fit.
 
 - **Home:** a month with each day's typikon sign (⊕ great feast, ✠ vigil, ✚ polyeleos, ≈ doxology, ∽ six stichera, •
   fast day) and Old Calendar date; the day's feasts, tone, fast, season, vestment colour and readings; the week and
@@ -188,8 +190,9 @@ cache** in Settings empties it.
 
 **P** reads what the page offers: in Focus the saint (name and facts, Life, troparion and kontakion, calendar notes,
 history), on Home the day (date and feasts, fast, saints, saint of the day, Epistle and Gospel), in Search the
-highlighted saint. It reads on while you change tabs, keeping the paragraph being read highlighted and in view, and a
-bar above the status line shows its progress, voice and speed, with buttons for the mouse.
+highlighted saint. It reads on while you change tabs or look at the icon, the readings or the Help, keeping the
+paragraph being read highlighted and in view, and a bar above the status line shows its progress, voice and speed,
+with buttons for the mouse.
 
 | Engine | Sound | Install |
 |---|---|---|

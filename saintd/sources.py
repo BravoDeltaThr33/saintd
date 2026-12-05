@@ -157,6 +157,15 @@ def orthocal_day(http: Http, year: int, month: int, day: int, tradition: str | N
     return data if isinstance(data, dict) else {}
 
 
+def feast_rank(day: dict) -> int:
+    """The typikon rank of an orthocal day: 2 six stichera ... 6 great feast. orthocal gives the
+    great feasts of the Theotokos and of the Lord 7 and 8; they carry the great feast's sign."""
+    try:
+        return min(6, int(day.get("feast_level") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 def orthocal_month_days(http: Http, year: int, month: int, calendar: str = "gregorian") -> dict[dt.date, dict]:
     """Liturgical data for each civil day of a month: typikon rank, fast level,
     title. calendar: 'gregorian' (New) or 'julian' (Old)."""
@@ -170,7 +179,7 @@ def orthocal_month_days(http: Http, year: int, month: int, calendar: str = "greg
         except (KeyError, ValueError, TypeError):
             civil = dt.date(year, month, 1) + dt.timedelta(days=i)
         feasts = [f for f in (d.get("feasts") or []) if f]
-        out[civil] = {"rank": int(d.get("feast_level") or 0), "fast": int(d.get("fast_level") or 0),
+        out[civil] = {"rank": feast_rank(d), "fast": int(d.get("fast_level") or 0),
                       "title": feasts[0] if feasts else (d.get("summary_title") or "")}
     return out
 

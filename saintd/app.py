@@ -29,13 +29,13 @@ from .ui.search import SearchPane
 from .ui.settings import SettingsPane
 
 def tab_hint(tab: str, g: dict) -> str:
-    """The keys of a tab, for the status bar (shown when the terminal is wide)."""
+    """The keys of a tab, for the status bar: as many as fit, from the left (two spaces part them)."""
     return {
         "home": f"[ ] day  T today  S Scripture  P listen  N random  F save {g['saved']}",
         "search": f"/ search box  {g['down']} results, then: {g['enter']} open  P listen  F save {g['saved']}  "
                   f"^R clear",
-        "focus": "[ ] prev/next  P listen  V icon  F save  I header  R refresh  T contents  O browser  B back",
-        "settings": "Tab / Shift+Tab move between the settings  Esc tab column",
+        "focus": "[ ] prev/next  B back  P listen  V icon  F save  I header  R refresh  T contents  O browser",
+        "settings": "Tab / Shift+Tab next / previous setting  Esc tab column",
     }.get(tab, "")
 
 
@@ -299,17 +299,21 @@ class SaintDirectoryApp(App):
         else:
             self.screen.focus_next()
 
-    def _main_screen_free(self) -> bool:
-        """For keys that act on the main window while a dialog is open: Help and
-        the readings are simply closed; a question (contact, delete) must be
-        answered first."""
-        scr = self.screen
-        if scr is self.w_screen:
-            return True
-        if isinstance(scr, (HelpScreen, ReadingsScreen, IconView)):
+    def _main_screen_free(self, close: bool = True) -> bool:
+        """For keys that act on the main window while a dialog is open: the windows
+        that only show something (Help, the readings, the icon view) are closed, all
+        of them when Help stands on another, or left open with close=False (the
+        reading keys); a question (contact, delete) must be answered first."""
+        for _ in range(len(self.screen_stack)):
+            scr = self.screen
+            if scr is self.w_screen:
+                return True
+            if not isinstance(scr, (HelpScreen, ReadingsScreen, IconView)):
+                return False
+            if not close:
+                return True
             scr.dismiss()
-            return True
-        return False
+        return self.screen is self.w_screen
 
     def action_tab(self, tab: str) -> None:
         if self._main_screen_free():
@@ -624,8 +628,9 @@ class SaintDirectoryApp(App):
                 t.append(f"{g['dot']} ", style="bold")
                 linking = self.ctx.cfg["auto_enrich"] and self.ctx.cfg["use_wikimedia"]
                 t.append("PAUSED" if st["pending"] and linking else "IDLE", style="bold")
+                keep = t.cell_len
                 t.append(f"  {st['matched']:,} linked ", style="dim")
-                sb.set_sync(t)
+                sb.set_sync(t, keep)
             self._spin += 1
             return
         self._spin += 1
@@ -637,11 +642,12 @@ class SaintDirectoryApp(App):
             pct = int(100 * d / tot)
             n = pct // 10
             t.append(g["full"] * n + g["empty"] * (10 - n) + f" {pct:3d}% ")
+        keep = t.cell_len                       # the page's keys leave room for this much
         stage = self._sync_stage.split(" (")[0]
         t.append(f"{stage[:28]} {detail[:18]} ", style="dim")
         if self._wait_until > time.monotonic():
             t.append(f"(waiting {int(self._wait_until - time.monotonic())}s) ", style="italic")
-        sb.set_sync(t)
+        sb.set_sync(t, keep)
         if self._spin % 50 == 0:
             self.refresh_rail_info()
             if self._sync_kind == "enrich":
@@ -743,7 +749,7 @@ class SaintDirectoryApp(App):
             node = node.parent
 
     def action_listen(self) -> None:
-        if not self._main_screen_free():
+        if not self._main_screen_free(close=False):        # listen to the page behind the icon or readings
             return
         page = self.page()
         if page is not None and hasattr(page, "listen") and page.listen():
