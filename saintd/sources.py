@@ -35,6 +35,20 @@ SOURCES = [
         "probe": "https://azbyka.ru/days/widgets/presentations.json",
     },
     {
+        "id": "ispovednik",
+        "name": "Ispovednik Orthodox Calendar API",
+        "url": "https://api.ispovednik.org/api/v1 (docs: https://api.ispovednik.org/docs/en/)",
+        "lang": "Russian (some English) → English",
+        "key": "None",
+        "provides": "The Russian church calendar as the Russian Church Abroad kept it before 2007: more saints, "
+                    "each with an id of its own; for the saint you open, its troparion and kontakion, a life and "
+                    "an icon when the other sources have none (Russian translated, English as it is)",
+        "terms": "Free public JSON API of the Ispovednik church portal (no key; no licence stated); read a month "
+                 "at a time when building and once per saint opened, cached; credited and linked on every page "
+                 "that uses it",
+        "probe": "https://api.ispovednik.org/api/v1/saints/day/2028-01-14?lang=en",
+    },
+    {
         "id": "mystagogy",
         "name": "Mystagogy Resource Center",
         "url": "https://www.johnsanidopoulos.com/feeds/posts/summary?alt=json&q=…",
@@ -83,11 +97,12 @@ SOURCES = [
     {
         "id": "commons",
         "name": "Icons",
-        "url": "https://upload.wikimedia.org/ \u00b7 azbyka.ru \u00b7 commons.orthodoxwiki.org",
+        "url": "https://upload.wikimedia.org/ \u00b7 azbyka.ru \u00b7 commons.orthodoxwiki.org \u00b7 "
+               "api.ispovednik.org",
         "lang": "Images",
         "key": "None",
         "provides": "Icons of the saints: the Wikidata image on Wikimedia Commons, else the saint's icon on "
-                    "OrthodoxWiki or Azbuka Very; downloaded once, kept in ~/.cache/saintd/icons",
+                    "OrthodoxWiki, Azbuka Very or Ispovednik; downloaded once, kept in ~/.cache/saintd/icons",
         "terms": "Each icon's source is credited on the saint's Focus page",
         "probe": "",
     },

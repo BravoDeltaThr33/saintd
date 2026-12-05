@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS saints (
     ru_en TEXT NOT NULL DEFAULT '',
     ru_mt INTEGER NOT NULL DEFAULT 0,
     az_slug TEXT NOT NULL DEFAULT '',
+    isp_id TEXT NOT NULL DEFAULT '',
     sources TEXT NOT NULL DEFAULT '|',
     enrich_state INTEGER NOT NULL DEFAULT 0,
     enriched_at REAL NOT NULL DEFAULT 0,
@@ -122,13 +123,25 @@ CREATE TABLE IF NOT EXISTS src_titles (
 SAINT_COLS = [
     "id", "key", "name", "core", "kind", "gender", "gender_src", "century", "century_src", "born", "died",
     "country", "country_src", "place", "categories", "description", "aliases", "qid", "wikilabel",
-    "sitelinks", "image", "ru_text", "ru_nominative", "ru_en", "ru_mt", "az_slug", "sources",
+    "sitelinks", "image", "ru_text", "ru_nominative", "ru_en", "ru_mt", "az_slug", "isp_id", "sources",
     "enrich_state", "enriched_at",
 ]
 
 # story sources that are lives of the saint (the others are notes, hymns and links)
-LIFE_SOURCES = ("orthocal", "htc", "mystagogy", "azbyka-life")
+LIFE_SOURCES = ("orthocal", "htc", "mystagogy", "azbyka-life", "isp-life")
 LIFE_SQL = ",".join(f"'{x}'" for x in LIFE_SOURCES)
+# story sources that are hymns: the Holy Trinity calendar's, else Ispovednik's (see hymns_of)
+HYMN_SOURCES = ("htc-hymn", "isp-hymn")
+
+
+def hymns_of(stories: list[dict]) -> list[dict]:
+    """The hymns to show and read for a saint, in order: the Holy Trinity calendar's when it
+    has them (English translations made for singing), else the Ispovednik calendar's."""
+    for src in HYMN_SOURCES:
+        found = sorted((st for st in stories if st["source"] == src), key=lambda st: st["title"])
+        if found:
+            return found
+    return []
 
 # kinds hidden from search unless "include feasts, icons & memorials" is on
 PEOPLE_KINDS = ("saint", "group", "angel")
@@ -152,7 +165,7 @@ class DB:
                 self.con.execute("ALTER TABLE saints ADD COLUMN year_hint INTEGER")
             if "qid_hint" not in cols:
                 self.con.execute("ALTER TABLE saints ADD COLUMN qid_hint TEXT NOT NULL DEFAULT ''")
-            for col in ("icon_url", "icon_credit"):
+            for col in ("icon_url", "icon_credit", "isp_id"):
                 if col not in cols:
                     self.con.execute(f"ALTER TABLE saints ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
             st_cols = {r[1] for r in self.con.execute("PRAGMA table_info(stories)").fetchall()}
@@ -321,7 +334,7 @@ class DB:
             b = _row(self.con.execute("SELECT * FROM saints WHERE id=?", (keep,)).fetchone()) or {}
             srcs = "|" + "|".join(sorted({x for x in (a.get("sources", "") + b.get("sources", "")).split("|") if x})) + "|"
             upd = {"sources": srcs}
-            for col in ("ru_text", "ru_en", "az_slug", "ru_nominative", "qid_hint", "image", "icon_url",
+            for col in ("ru_text", "ru_en", "az_slug", "isp_id", "ru_nominative", "qid_hint", "image", "icon_url",
                         "icon_credit", "place", "born", "died", "description", "wikilabel"):
                 if not b.get(col) and a.get(col):
                     upd[col] = a[col]
@@ -367,6 +380,13 @@ class DB:
     def put_src_title(self, source: str, month: int, day: int, title: str, sid: int) -> None:
         with self.lock:
             self.con.execute("INSERT OR REPLACE INTO src_titles VALUES(?,?,?,?,?)", (source, month, day, title, sid))
+
+    def src_days(self, sid: int, source: str) -> list[tuple[int, int, str]]:
+        """(month, day, title) of everything a source filed under this saint."""
+        with self.lock:
+            rows = self.con.execute("SELECT month, day, title FROM src_titles WHERE source=? AND saint_id=? "
+                                    "ORDER BY month, day", (source, sid)).fetchall()
+        return [(r[0], r[1], r[2]) for r in rows]
 
     def pending_enrichment(self, limit: int = 25) -> list[dict]:
         with self.lock:
@@ -492,9 +512,9 @@ class DB:
         q = ",".join("?" for _ in ids)
         with self.lock:
             rows = self.con.execute(f"SELECT DISTINCT saint_id, source FROM stories WHERE saint_id IN ({q}) "
-                                    f"AND source IN ({LIFE_SQL},'htc-hymn')", list(ids)).fetchall()
+                                    f"AND source IN ({LIFE_SQL},'htc-hymn','isp-hymn')", list(ids)).fetchall()
         for sid, src in rows:
-            out.setdefault(sid, set()).add("hymns" if src == "htc-hymn" else "life")
+            out.setdefault(sid, set()).add("hymns" if src in HYMN_SOURCES else "life")
         return out
 
     def random_saint(self) -> dict | None:

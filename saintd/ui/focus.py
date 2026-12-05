@@ -33,8 +33,8 @@ Choose a saint on **Home** (F1) — from the day's commemorations — or on the 
 and everything known about them opens here:
 
 - the saint's **icon** in its gilded frame (a true picture where the terminal can show one, colour blocks elsewhere),
-- the **Life** from the Synaxarion, the Holy Trinity calendar, the Mystagogy Resource Center
-  or the Russian Lives of the Saints,
+- the **Life** from the Synaxarion, the Holy Trinity calendar, the Mystagogy Resource Center,
+  the Russian Lives of the Saints or the Ispovednik calendar,
 - the saint's **troparion and kontakion**,
 - the **history** from Wikipedia or OrthodoxWiki (translated when the only article is in another language),
 - feast days on the New and Old Calendars, and the saints who share them,
@@ -55,8 +55,8 @@ def welcome(g: dict) -> str:
 
 SKIP_READING = ("at a glance", "commemorations", "also commemorated", "sources")
 SOURCE_NAMES = (("orthocal", "OCA Synaxarion"), ("htc", "Holy Trinity calendar"), ("htc-hymn", "Holy Trinity hymns"),
-                ("mystagogy", "Mystagogy"), ("azbyka-life", "Azbuka Very life"), ("wikical", "Wikipedia calendar"),
-                ("orthodoxwiki", "OrthodoxWiki"))
+                ("mystagogy", "Mystagogy"), ("azbyka-life", "Azbuka Very life"), ("isp-life", "Ispovednik life"),
+                ("isp-hymn", "Ispovednik hymns"), ("wikical", "Wikipedia calendar"), ("orthodoxwiki", "OrthodoxWiki"))
 
 
 class ArticleDocument(Markdown):
@@ -290,6 +290,8 @@ class FocusPane(LazyPage, Vertical):
         srcs = [name for key, name in SOURCE_NAMES if key in stories or (key == "orthocal" and "|orthocal|" in s["sources"])]
         if "|azbyka|" in s["sources"] and "azbyka-life" not in stories:
             srcs.append("Azbuka Very")
+        if "|ispovednik|" in s["sources"] and not stories & {"isp-life", "isp-hymn"}:
+            srcs.append("Ispovednik")
         if ctx.db.article(s["id"]):
             srcs.append("Wikipedia")
         if s.get("qid"):
@@ -626,7 +628,7 @@ class FocusPane(LazyPage, Vertical):
             return
         ctx = self.app.ctx
         s = ctx.db.get_saint(self.sid)
-        url = web_url(s, ctx.db.article(self.sid), ctx.db.stories(self.sid)) if s else None
+        url = web_url(s, ctx.db.article(self.sid), ctx.db.stories(self.sid), ctx.articles.isp_page(s)) if s else None
         if url:
             try:
                 webbrowser.open(url)

@@ -7,7 +7,7 @@ import datetime as dt
 import re
 from typing import Any
 
-from .db import LIFE_SOURCES, str_to_cats
+from .db import LIFE_SOURCES, hymns_of, str_to_cats
 from .text import html_to_text, strip_foreign_script
 from .tts import Chunk, chunks_of, speakable
 
@@ -65,7 +65,7 @@ def facts_sentence(info: dict) -> str:
 
 
 def hymn_parts(st: dict) -> tuple[str, str, str]:
-    """(kind, tone, who) of a stored hymn (source htc-hymn)."""
+    """(kind, tone, who) of a stored hymn (source htc-hymn or isp-hymn)."""
     _, kind, tone, who = (st["title"].split("|") + ["", "", "", ""])[:4]
     return kind, tone, who
 
@@ -98,7 +98,7 @@ def saint_script(ctx, s: dict, hymns: bool = True, target: Any = None) -> list[C
     for p in life_paragraphs(stories):
         add(out, p, target, "life")
     if hymns:
-        for st in sorted((x for x in stories if x["source"] == "htc-hymn"), key=lambda x: x["title"]):
+        for st in hymns_of(stories):
             add(out, f"{hymn_heading(st)}. {st['html']}", target, "hymns")
     return out
 

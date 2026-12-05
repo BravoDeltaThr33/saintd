@@ -26,6 +26,8 @@ class Cancelled(Exception):
 DEFAULT_INTERVALS = {
     "orthocal.info": 0.34,
     "azbyka.ru": 1.0,
+    "api.ispovednik.org": 1.0,              # a church portal's free API: one request a second
+    "ispovednik.org": 1.0,
     "www.johnsanidopoulos.com": 0.5,
     "www.holytrinityorthodox.com": 2.0,     # a parish server: go gently
     "orthodoxwiki.org": 1.0,
@@ -217,6 +219,16 @@ class Http:
         if ttl and self.cache is not None:
             self.cache.cache_put(key, r.text)
         return data
+
+    def peek_json(self, url: str, params: dict | None = None, *, ttl: float) -> Any:
+        """The answer get_json keeps for this request, without going online (None if there is none)."""
+        if self.cache is None:
+            return None
+        hit = self.cache.cache_get(url + ("?" + urlencode(sorted(params.items())) if params else ""), ttl)
+        try:
+            return json.loads(hit) if hit is not None else None
+        except ValueError:
+            return None
 
     def get_text(self, url: str, params: dict | None = None, *, ttl: float | None = None,
                  timeout: float | None = None, retries: int = 3, encoding: str | None = None) -> str:
