@@ -3,10 +3,11 @@
 * Mystagogy Resource Center (John Sanidopoulos, johnsanidopoulos.com): a large
   English collection of Synaxarion entries and lives, especially of Greek saints
   and New Martyrs. Searched through Blogger's public JSON feed (no key).
-* Azbuka Very saint pages (azbyka.ru/days/sv-...): short and full Russian lives
-  of the saints of the Russian calendar, translated with the chosen translator.
+  Only the opening paragraph of a post is kept, with a link to the whole post;
+  the post's page itself is not kept.
 
-Both are only fetched when a saint is opened in Focus, and are cached.
+Searched only when a saint is opened. Azbuka Very's saint pages are linked, not
+read: saintd takes from Azbuka Very only the day feed it offers to other sites.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ import re
 from difflib import SequenceMatcher
 
 from .net import Http
-from .text import STOPWORDS, _ending, fold, html_to_markdown
+from .text import STOPWORDS, _ending, fold
 
 DAY = 86400
 
@@ -297,60 +298,44 @@ def mystagogy_body(page: str) -> str:
     return body.strip()[:80_000]
 
 
-def mystagogy_post(http: Http, url: str, *, ttl: float | None = 30 * DAY) -> str:
-    return mystagogy_body(http.get_text(url, ttl=ttl, timeout=40))
+# a break between the paragraphs of a post: two line breaks, or a block of its own
+_BLOCK = re.compile(r"<br\s*/?>(?:\s|&nbsp;)*<br\s*/?>|</?(?:p|div|h[1-6]|blockquote|li|ul|ol|tr|td|table|tbody|"
+                    r"center|span\s+style=[^>]*display:\s*block)\b[^>]*>", re.I)
+OPENING_MAX = 900
+
+
+def mystagogy_opening(page: str, limit: int = OPENING_MAX) -> str:
+    """The opening paragraph of a Mystagogy post (from the post's page, or from a body saintd
+    kept before 2.9), as one HTML paragraph: saintd keeps no more of a post than this, and
+    links to the rest. Headings, bylines and captions before it are passed over; a long
+    paragraph ends at its last whole sentence within `limit` characters. "" if the post has
+    no paragraph of text."""
+    body = mystagogy_body(page) if "post-body" in page else page
+    blocks = []
+    for part in _BLOCK.split(body):
+        text = re.sub(r"<br\s*/?>", " ", part, flags=re.I)
+        text = re.sub(r"<[^>]+>", "", text)
+        text = re.sub(r"\s+", " ", _html.unescape(text)).strip()
+        if text:
+            blocks.append(text)
+    pick = next((b for b in blocks if len(b) >= 120 and re.search(r"[.!?;:…]", b)), "")
+    if not pick:
+        pick = max(blocks[:6], key=len, default="")
+        if len(pick) < 40:
+            return ""
+    if len(pick) > limit:
+        cut = pick[:limit]
+        end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "), cut.rfind(".” "), cut.rfind('." '))
+        if end >= limit // 3:
+            pick = cut[:end + 1] + ("”" if cut[end + 1:end + 2] in ("”", '"') else "")
+        else:
+            pick = cut.rsplit(" ", 1)[0].rstrip(",;:") + "…"
+    return f"<p>{_html.escape(pick, quote=False)}</p>"
 
 
 # ---------------------------------------------------------------- azbuka very
 
 AZBYKA_DAYS = "https://azbyka.ru/days/"
-
-
-def azbyka_page(http: Http, slug: str, *, ttl: float | None = 30 * DAY) -> str:
-    return http.get_text(AZBYKA_DAYS + slug, ttl=ttl, timeout=40)
-
-
-def _paras(fragment: str) -> list[str]:
-    md = html_to_markdown(fragment)
-    out = []
-    for p in re.split(r"\n\s*\n", md):
-        p = re.sub(r"\s+", " ", p.replace("*", "")).strip()
-        if p and not p.startswith("Источник:") and p not in ("Развернуть", "Свернуть"):
-            out.append(p)
-    return out
-
-
-def azbyka_life(page: str) -> tuple[str, list[str]] | None:
-    """(one-paragraph summary, paragraphs of the life) in Russian, from an
-    Azbuka Very saint page; None if the page has no life. When the page has
-    both a short and a full life, the short one is returned."""
-    i = page.find('class="block saint-description"')
-    if i < 0:
-        return None
-    j = page.find('<div class="block ', i + 20)
-    k = page.find("Жития и книги в библиотеке", i)
-    end = min(x for x in (j, k, i + 300_000) if x > 0)
-    blk = page[i:end]
-    blk = re.sub(r"<(script|style)\b.*?</\1>", "", blk, flags=re.S | re.I)
-    blk = re.sub(r'<div class="read-more">.*?</div>', "", blk, flags=re.S)
-    summary = ""
-    m = re.search(r'<p class="short-description">(.*?)</p>', blk, re.S)
-    if m:
-        summary = " ".join(_paras(m.group(1)))
-        blk = blk[:m.start()] + blk[m.end():]
-    b = blk.find('class="brif')
-    life_html = blk[blk.find(">", b) + 1:] if b >= 0 else ""
-    heads = list(re.finditer(r"<h3[^>]*>(.*?)</h3>", life_html, re.S))
-    if len(heads) >= 2 and "Кратк" in heads[0].group(1) and "Полн" in heads[1].group(1):
-        life_html = life_html[heads[0].end():heads[1].start()]
-    elif heads and "Кратк" in heads[0].group(1):
-        life_html = life_html[heads[0].end():]
-    life = _paras(re.sub(r"<h3[^>]*>.*?</h3>", "", life_html, flags=re.S))
-    if not summary and not life:
-        return None
-    if summary and life and life[0][:80] == summary[:80]:
-        summary = ""
-    return summary, life
 
 
 def cap_paragraphs(paras: list[str], limit: int) -> tuple[list[str], bool]:

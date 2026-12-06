@@ -10,7 +10,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Callable
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from . import heuristics as H
 from . import htc, icons, owiki
@@ -40,7 +40,6 @@ LIFE_HEADINGS = {
     "orthocal": "From the Synaxarion",
     "htc": "From the Holy Trinity Calendar",
     "mystagogy": "From the Mystagogy Resource Center",
-    "azbyka-life": "From the Russian Lives of the Saints",
     "isp-life": "From the Ispovednik Calendar",
 }
 
@@ -153,7 +152,7 @@ class ArticleBuilder:
                 partial(self.compose(s, self.db.article(sid), title=title))
         if refresh:
             self.db.forget_lookups(sid)
-        tasks = [self._wiki, self._mystagogy, self._htc, self._orthodoxwiki, self._azbyka, self._isp_prefetch]
+        tasks = [self._wiki, self._mystagogy, self._htc, self._orthodoxwiki, self._isp_prefetch]
         with ThreadPoolExecutor(max_workers=4, thread_name_prefix="saintd-source") as pool:
             futures = [pool.submit(self._guarded, t, s, refresh, status) for t in tasks]
             for f in as_completed(futures):
@@ -242,6 +241,8 @@ class ArticleBuilder:
         return any(st["source"] == source for st in self.db.stories(s["id"]))
 
     def _mystagogy(self, s: dict, refresh: bool, status: Callable[[str], None]) -> bool:
+        """The opening paragraph of the saint's post on the Mystagogy Resource Center, with a link
+        to the whole post (all of a post saintd keeps), when the calendars have no life."""
         if not self.cfg["use_mystagogy"] or s["kind"] not in ("saint", "group"):
             return False
         if self._has(s, "orthocal") or (not refresh and (self._has(s, "mystagogy")
@@ -252,44 +253,20 @@ class ArticleBuilder:
         added = False
         posts = L.mystagogy_find(self.http, self._names(s)[:2], sorted(set(self._feast_days(s))), ttl=ttl)
         if posts:
-            body = L.mystagogy_post(self.http, posts[0]["url"], ttl=ttl)
-            if len(L.html_to_markdown(body)) > 120:
-                self.db.drop_stories(s["id"], "mystagogy")
-                self.db.drop_stories(s["id"], "mystagogy-more")
-                self.db.add_story(s["id"], "mystagogy", posts[0]["title"], body, url=posts[0]["url"])
+            page = self.http.get_text(posts[0]["url"], timeout=40)          # read once and not kept
+            opening = L.mystagogy_opening(page)
+            if opening:
+                for src in ("mystagogy", "mystagogy-more", "mystagogy-image"):
+                    self.db.drop_stories(s["id"], src)
+                self.db.add_story(s["id"], "mystagogy", posts[0]["title"], opening, url=posts[0]["url"])
+                icon = icons.mystagogy_icon_url(page)
+                if icon:
+                    self.db.add_story(s["id"], "mystagogy-image", posts[0]["title"], "", url=icon)
                 for more in posts[1:4]:
                     self.db.add_story(s["id"], "mystagogy-more", more["title"], "", url=more["url"])
                 added = True
         self.db.mark_looked(s["id"], "mystagogy")
         return added
-
-    def _azbyka(self, s: dict, refresh: bool, status: Callable[[str], None]) -> bool:
-        if not (self.cfg["use_azbyka_lives"] and s.get("az_slug") and self.tr.available()):
-            return False
-        if self._has(s, "orthocal") or (not refresh and self._has(s, "azbyka-life")):
-            return False
-        ttl = None if refresh else 30 * DAY
-        status("Reading the Russian life on Azbuka Very…")
-        got = L.azbyka_life(L.azbyka_page(self.http, s["az_slug"], ttl=ttl))
-        if not got:
-            return False
-        summary, life = got
-        limit = self.LIFE_LIMITS.get(self.tr.backend, 30000)
-        paras, cut = L.cap_paragraphs(([summary] if summary else []) + life, limit)
-        status(f"Translating the life with {self.tr.backend}…")
-        try:
-            en = self.tr.translate_long("\n\n".join(paras), "ru", "en",
-                                        lambda i, n: status(f"Translating the life… {i}/{n}"))
-        except TranslationError as e:
-            status(f"Translation failed: {e}")
-            en = None
-        if not en:
-            return False
-        body = "".join(f"<p>{_html.escape(p)}</p>" for p in en.split("\n\n") if p.strip())
-        self.db.drop_stories(s["id"], "azbyka-life")
-        self.db.add_story(s["id"], "azbyka-life", f"{self.tr.backend}{' (shortened)' if cut else ''}",
-                          body, url=L.AZBYKA_DAYS + s["az_slug"])
-        return True
 
     # ------------------------------------------------------------ ispovednik
     def _isp_wanted(self, s: dict, refresh: bool) -> bool:
@@ -346,7 +323,7 @@ class ArticleBuilder:
         stories = self.db.stories(s["id"])
         has_hymns = any(st["source"] == "htc-hymn" for st in stories)
         lives = {st["source"] for st in stories if st["source"] in LIFE_SOURCES and st["source"] != "isp-life"}
-        english_life = bool(lives & {"orthocal", "htc", "mystagogy"})
+        english_life = bool(lives & {"orthocal", "htc"})          # a Mystagogy post is kept as its opening only
         if has_hymns and english_life:
             self.db.mark_looked(s["id"], "isp")
             return False
@@ -490,13 +467,14 @@ class ArticleBuilder:
             if st["source"] == "orthodoxwiki-image" and st["url"]:
                 out.append((st["url"], "OrthodoxWiki"))
         if s.get("az_slug"):
-            try:
-                page = L.azbyka_page(self.http, s["az_slug"])
-                url = icons.azbyka_icon_url(page)
+            for m, d in dict.fromkeys((m, d) for m, d, _ in self.db.src_days(s["id"], "azbyka")):
+                try:
+                    url = icons.azbyka_feed_icon(S.azbyka_day(self.http, m, d).get("imgs") or [], s["az_slug"])
+                except NetError:
+                    url = None
                 if url:
                     out.append((url, "Azbuka Very"))
-            except NetError:
-                pass
+                    break
         if s.get("isp_id") and self.cfg["use_ispovednik_texts"]:
             try:
                 url = IS.icon_url(IS.record(self.http, s["isp_id"]))
@@ -504,10 +482,12 @@ class ArticleBuilder:
                     out.append((url, "Ispovednik"))
             except NetError:
                 pass
+        pictures = [st["url"] for st in stories if st["source"] == "mystagogy-image" and st["url"]]
         for st in stories:
             if st["source"] == "mystagogy" and st["url"]:
-                try:
-                    url = icons.mystagogy_icon_url(self.http.get_text(st["url"], ttl=30 * DAY, timeout=30))
+                try:                                    # a post kept before 2.9: its page, read and not kept
+                    url = pictures[0] if pictures else icons.mystagogy_icon_url(
+                        self.http.get_text(st["url"], timeout=30))
                     if url:
                         out.append((url, "Mystagogy Resource Center"))
                 except NetError:
@@ -669,23 +649,19 @@ class ArticleBuilder:
                     out.append("")
                     out.append(html_to_markdown(st["html"]))
                 elif src == "mystagogy":
-                    out.append(f"*From “{st['title']}” on the Mystagogy Resource Center "
-                               f"(John Sanidopoulos) — {st['url']}*")
+                    out.append(f"*The opening of “{st['title']}” on the Mystagogy Resource Center "
+                               f"(John Sanidopoulos).*")
                     out.append("")
                     out.append(strip_foreign_script(html_to_markdown(st["html"])))
+                    out.append("")
+                    out.append(f"[Read the whole post on the Mystagogy Resource Center]({st['url']}) "
+                               f"(or press **O**)")
                     if more_posts:
                         out.append("")
                         out.append("**More about this saint on the Mystagogy Resource Center:**")
                         out.append("")
                         for mp in more_posts:
-                            out.append(f"- {mp['title']} — {mp['url']}")
-                elif src == "azbyka-life":
-                    backend, _, rest = st["title"].partition(" ")
-                    note = (" It has been shortened; the full life is on the page linked here." if rest else "")
-                    out.append(f"*Machine-translated from the Russian life on Azbuka Very using {backend}. Names may "
-                               f"differ slightly from customary English forms.{note} — {st['url']}*")
-                    out.append("")
-                    out.append(html_to_markdown(st["html"]))
+                            out.append(f"- [{md_link_text(mp['title'])}]({mp['url']})")
                 elif src == "isp-life":
                     note, _, what = st["title"].partition("|")
                     what = "history" if what == "history" else "life"
@@ -711,6 +687,12 @@ class ArticleBuilder:
             out.append(f"*The Ispovednik calendar has {what}{' and its troparion and kontakion' if both else ''} in "
                        f"Russian. Choose a translator in **Settings** to read {'them' if both else 'it'} here in "
                        "English.*")
+            out.append("")
+        elif s.get("az_slug") and s["kind"] in ("saint", "group"):
+            out.append("## The Life of the Saint")
+            out.append("")
+            out.append(f"*No life in English yet. Azbuka Very's page on this saint, in Russian, usually has one: "
+                       f"[the saint's page on Azbuka Very]({L.AZBYKA_DAYS}{s['az_slug']}) (or press **O**).*")
             out.append("")
 
         parts.append(('life', _lines(out)))
@@ -855,19 +837,19 @@ class ArticleBuilder:
         for st in lives:
             if st["source"] == "htc":
                 out.append(f"- **Holy Trinity Russian Orthodox Church, Orthodox Calendar** — life: {st['url']}")
-        if hymns and hymns[0]["source"] == "htc-hymn" and not any(st["source"] == "htc" for st in lives):
-            out.append(f"- **Holy Trinity Russian Orthodox Church, Orthodox Calendar** — hymns: "
-                       f"{htc.SITE}/htc/orthodox-calendar/")
+        if hymns and hymns[0]["source"] == "htc-hymn":
+            out.append(f"- **Holy Trinity Russian Orthodox Church, Orthodox Calendar** — troparion and kontakion: "
+                       f"{htc_day_url(hymns[0])}")
         for st in lives:
             if st["source"] == "mystagogy":
-                out.append(f"- **Mystagogy Resource Center** “{st['title']}” — {st['url']}")
+                out.append(f"- **Mystagogy Resource Center** (John Sanidopoulos) — the opening of "
+                           f"“{st['title']}”; the whole post: {st['url']}")
         if s.get("az_slug"):
-            what = "Russian church calendar and life" if any(st["source"] == "azbyka-life" for st in lives) \
-                else "Russian church calendar"
-            out.append(f"- **Azbuka Very** — {what}, translated: "
-                       f"https://azbyka.ru/days/{s['az_slug']}")
+            out.append(f"- **Azbuka Very** — Russian church calendar, from the day feed it offers to other sites, "
+                       f"translated; the saint's page: {L.AZBYKA_DAYS}{s['az_slug']}")
         elif "|azbyka|" in s["sources"]:
-            out.append("- **Azbuka Very** — Russian church calendar, translated")
+            out.append("- **Azbuka Very** — Russian church calendar, from the day feed it offers to other sites, "
+                       "translated")
         if s.get("isp_id") or "|ispovednik|" in s["sources"]:
             what = ["Russian church calendar"]
             isp = [st for st in all_stories if st["source"] in ("isp-life", "isp-hymn")]
@@ -959,6 +941,15 @@ def md_link_text(text: str) -> str:
     return text.replace("[", "(").replace("]", ")")
 
 
+def htc_day_url(hymn: dict) -> str:
+    """The Holy Trinity calendar's page for the day a hymn was found on (kept as 'MM-DD')."""
+    try:
+        m, d = (int(x) for x in (hymn.get("url") or "").split("-"))
+        return htc.day_url(m, d)
+    except ValueError:
+        return f"{htc.SITE}/calendar/"
+
+
 def wikipedia_url(s: dict, art: dict | None) -> str | None:
     if art and art.get("title"):
         return f"https://{art.get('lang', 'en')}.wikipedia.org/wiki/{quote(art['title'].replace(' ', '_'))}"
@@ -970,15 +961,42 @@ def wikipedia_url(s: dict, art: dict | None) -> str | None:
     return None
 
 
-def web_url(s: dict, art: dict | None, stories: list[dict], isp_page: str = "") -> str | None:
-    """The best page to open in a web browser for the saint (isp_page: ArticleBuilder.isp_page)."""
-    url = wikipedia_url(s, art)
-    if url:
-        return url
-    for src in ("orthodoxwiki", "mystagogy", "htc"):
-        for st in stories:
-            if st["source"] == src and st["url"]:
-                return st["url"]
+def web_pages(s: dict, art: dict | None, stories: list[dict], isp_page: str = "") -> list[tuple[str, str]]:
+    """The saint's pages on the web, best first, as (what the page is, its address): what
+    Focus's O offers (isp_page: ArticleBuilder.isp_page)."""
+    out: list[tuple[str, str]] = []
+
+    def add(label: str, url: str | None) -> None:
+        if url and url.startswith("http") and all(url != u for _, u in out):
+            out.append((label, url))
+
+    wiki = wikipedia_url(s, art)
+    if wiki and "wikipedia.org" in wiki:
+        title = (art or {}).get("title") or wiki.rsplit("/", 1)[-1].replace("_", " ")
+        add(f"Wikipedia — {unquote(title)}", wiki)
+    by = {}
+    for st in stories:
+        by.setdefault(st["source"], []).append(st)
+    for st in by.get("orthodoxwiki", []):
+        add(f"OrthodoxWiki — {st['title']}", st["url"])
+    for st in by.get("mystagogy", []):
+        add(f"Mystagogy Resource Center — the whole post “{st['title']}”", st["url"])
+    for st in by.get("mystagogy-more", []):
+        add(f"Mystagogy Resource Center — “{st['title']}”", st["url"])
+    for st in by.get("htc", []):
+        add(f"Holy Trinity Orthodox Calendar — the life “{st['title'].partition('|')[0]}”", st["url"])
+    hymns = [st for st in hymns_of(stories) if st["source"] == "htc-hymn"]
+    if hymns:
+        add("Holy Trinity Orthodox Calendar — the day, with its troparia and kontakia", htc_day_url(hymns[0]))
     if s.get("az_slug"):
-        return f"https://azbyka.ru/days/{s['az_slug']}"
-    return isp_page or None
+        add("Azbuka Very — the saint's page (in Russian)", L.AZBYKA_DAYS + s["az_slug"])
+    add("Ispovednik Orthodox Calendar — the saint's page (in Russian)", isp_page)
+    if s.get("qid"):
+        add(f"Wikidata — {s['qid']}", f"https://www.wikidata.org/wiki/{s['qid']}")
+    return out
+
+
+def web_url(s: dict, art: dict | None, stories: list[dict], isp_page: str = "") -> str | None:
+    """The saint's best page on the web."""
+    pages = web_pages(s, art, stories, isp_page)
+    return pages[0][1] if pages else None

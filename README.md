@@ -22,21 +22,23 @@ F1 Home  F2 Search  F3 Focus  F4 Settings  P listen  ? Help  / search box  Esc t
 | **The icon view (V)** | **Settings** |
 | ![Icon view](docs/iconview.png) | ![Settings](docs/settings.png) |
 
-## What's new in 2.8.3
+## What's new in 2.9.0
 
-- **The gilded kiot** around the icons is credited in the Help and in [Credits](#credits): it was made for saintd
-  with Google Gemini.
+- **The saint's pages on the web, in w3m.** **O** in Focus lists them (Wikipedia, the whole Mystagogy post, Azbuka
+  Very, the Holy Trinity calendar and more). A page opens in [w3m](https://w3m.sourceforge.net/), here in the
+  terminal, when w3m is installed and the page can be read without JavaScript; any other page opens in your web
+  browser. Links in Focus, the Help and the readings open the same way.
+- **Less kept from other sites.** Of a Mystagogy Resource Center post saintd keeps only the opening paragraph, with a
+  link to the whole post. From Azbuka Very it reads only the day feed it offers to other sites (the day's saints and
+  icons) and links each saint's page instead of reading it. The whole posts and Russian lives that earlier versions
+  kept are cleared at the first start. The Holy Trinity calendar is still read only for the saint you open, and its
+  day page is now linked.
+- **Reading voices.** The first time you listen, saintd offers public-domain Piper voices (Norman, John, Kristin,
+  Cori, Joe, Bryce), and Settings shows each voice's licence. Jenny is named "Jenny (Dioco)", as her licence asks.
+- `LICENSE` is now the plain MIT text; its note on the sources' own terms moved to [License](#license).
 
-## What's new in 2.8.2
-
-- **Credits.** The Help (**?**) now ends with the credits, and this README has them too: every source, the eagle,
-  the voices and translators, and the software and fonts inside saintd.exe, whose full licence texts now come with
-  the program and with each release (`THIRD-PARTY-NOTICES.txt`).
-- **A link in the Help or the Scripture readings** opens in your web browser. A click on orthocal.info under the
-  readings used to close saintd.
-- The readings are credited to the King James Version and the other public-domain translations Orthocal uses.
-
-Earlier: **2.8.1** every key, button and setting checked against the Help, the status bar and this README;
+Earlier: **2.8.3** the gilded kiot credited; **2.8.2** credits in the Help and here, and the licences of everything
+inside saintd.exe; **2.8.1** every key, button and setting checked against the Help, the status bar and this README;
 **2.8** the Ispovednik calendar, and clearer English names from the Russian calendars; **2.7** the best pictures in
 every terminal, and truer colours; **2.6** saintd.exe and `saintd --window`; **2.5** macOS and Windows; **2.4** more
 saints, from Wikidata; **2.3** the eagle of the Church of Greece and the gilded kiot.
@@ -129,11 +131,11 @@ bar (**← →** move, **↓** steps in) and the status bar shows as many of the
   (Martyr, Hieromartyr, Monastic, Hierarch, Royal, Fool-for-Christ, Unmercenary…) and saved saints. ✦ marks a Life or
   article, ★ a saved saint; wide terminals show a preview beside the results.
 - **Focus:** one saint: a header card with the icon and every fact, then the Life, Hymns, History (translated if
-  needed), commemorations, the saints who share the day (click to open) and every source with its licence. Wide
-  terminals put the hymns, feast days and sources beside the Life.
-- **Settings:** colour scheme and symbols, pictures, reading aloud, New/Old Calendar, sources, translator, network
-  contact and timeout, directory maintenance (build, link, pause, retry, clear caches, delete) and information about
-  every source.
+  needed), commemorations, the saints who share the day (click to open) and every source with its licence; **O**
+  opens the saint's pages on the web. Wide terminals put the hymns, feast days and sources beside the Life.
+- **Settings:** colour scheme and symbols, pictures and web pages, reading aloud and voices, New/Old Calendar,
+  sources, translator, network contact and timeout, directory maintenance (build, link, pause, retry, clear caches,
+  delete) and information about every source.
 
 ## Keys
 
@@ -146,8 +148,14 @@ credits ([screenshot](docs/help.png)).
 | Everywhere | **F1–F4** Home, Search, Focus, Settings · **/** search box · **?** Help (**?**, **Esc** or **Q** closes it) · **Esc** tab column · **Ctrl+B** build or update the directory · **Ctrl+Q** quit · **P** listen, again to pause or resume · **X** stop reading · **,** **.** (or **<** **>**) previous / next paragraph · **+** **-** faster / slower (0.7×–1.75×) |
 | Home | **← → ↑ ↓** move the day and **PgUp / PgDn** the month (on the calendar) · **[ ]** previous / next day, from anywhere on Home · **T** today (or **Home** on the calendar) · **S** the day's Scripture readings in full · **N** a random saint · **P** listen to the day · **C / L / G** cursor to the calendar / the day's saints / the Gospel and Epistle · **Enter** open the highlighted saint (on the calendar: the day's list) · **F** save / unsave the highlighted saint ★ (or the Saint of the Day) |
 | Search | **/** or **Ctrl+F** search box (every letter typed there goes into the search) · **↓** or **Enter** to the results, where **Enter** opens a saint in Focus, **F** saves / unsaves it ★ and **P** listens · **Ctrl+R** clear the search and every filter |
-| Focus | **↑ ↓ PgUp PgDn Home End** scroll, **Space** one page down · **[ ]** previous / next saint of the list you came from, **B** back to that list, on the same saint · **P** listen: life, hymns and history · **V** the icon as large as the window allows, with the hymns (or click the icon) · **F** save / unsave ★ · **I** show or hide the header card (its facts then move into the article) · **R** refresh from the internet · **T** table of contents · **O** open the saint's page in your browser |
+| Focus | **↑ ↓ PgUp PgDn Home End** scroll, **Space** one page down · **[ ]** previous / next saint of the list you came from, **B** back to that list, on the same saint · **P** listen: life, hymns and history · **V** the icon as large as the window allows, with the hymns (or click the icon) · **F** save / unsave ★ · **I** show or hide the header card (its facts then move into the article) · **R** refresh from the internet · **T** table of contents · **O** the saint's pages on the web (see below), **Enter** opens one, **Esc** or **Q** closes the list |
 | saintd's own window | **Ctrl+=** / **Ctrl+-** (or Ctrl and the wheel) larger / smaller text, **Ctrl+0** the usual size · **F11** full screen (again: back) · **Ctrl+V** or **Shift+Insert** paste · closing the window quits, as **Ctrl+Q** does; it keeps its size, place and text size |
+
+**Web pages:** **O** in Focus lists the saint's pages (a saint with only one opens it at once). A page, from that list
+or a link you click, opens in **w3m**, here in the terminal, when w3m is installed and the page can be read without
+JavaScript (**q** in w3m comes back to saintd). Pages that need scripts open in your web browser, as every page does
+in saintd's own window or when you switch w3m off in **Settings → Display & Pictures**. To get w3m: `sudo apt install
+w3m` (Linux) or `brew install w3m` (macOS).
 
 ## Pictures in your terminal
 
@@ -191,7 +199,7 @@ with buttons for the mouse.
 
 | Engine | Sound | Install |
 |---|---|---|
-| **Piper** (all) | Natural neural voices, offline. Each voice (60–115 MB: Alan, Ryan, Cori, Lessac, Jenny…) downloads once from the [Piper voices](https://huggingface.co/rhasspy/piper-voices) collection; saintd offers some the first time you listen, and Settings has them all | The installers add it; or `pipx inject saint-directory piper-tts`, or **Install Piper** in Settings |
+| **Piper** (all) | Natural neural voices, offline. Each voice (60–115 MB) downloads once from the [Piper voices](https://huggingface.co/rhasspy/piper-voices) collection. The first time you listen saintd offers public-domain ones (Norman, John, Kristin, Cori, Joe, Bryce); Settings has them all, each with the licence on its model card (some are only for non-commercial use) | The installers add it; or `pipx inject saint-directory piper-tts`, or **Install Piper** in Settings |
 | **macOS voices** | Samantha, Daniel, Karen…; System Settings → Accessibility → Spoken Content adds more, and its voice is used unless you choose another | Come with macOS |
 | **Windows voices** | David, Zira… | Come with Windows |
 | **RHVoice** (Linux) | Clear classic voices | `sudo apt install rhvoice rhvoice-english` |
@@ -222,11 +230,11 @@ No API keys and no subscriptions. Non-English sources are translated.
 | Source | Used for | Terms |
 |---|---|---|
 | [Orthocal](https://orthocal.info/api/) | The calendar of saints (OCA/Slavic and Greek traditions), lives, and each day's typikon rank, tone, fast and Scripture readings (KJV and other public-domain translations) | Free public API; its lives are used by permission of John Brady (Abba Moses) |
-| [Holy Trinity Orthodox Calendar](https://www.holytrinityorthodox.com/calendar/) (Holy Trinity Russian Orthodox Church, Baltimore) | Lives translated by Fr. S. Janos, troparia and kontakia, fetched only for the saint you open (through the calendar script the parish offers to other sites) and cached | © the parish and translator; credited and linked |
+| [Holy Trinity Orthodox Calendar](https://www.holytrinityorthodox.com/calendar/) (Holy Trinity Russian Orthodox Church, Baltimore) | Lives translated by Fr. S. Janos, troparia and kontakia, fetched only for the saint you open and Home's Saint of the Day (through the calendar script the parish offers to other sites) and cached | © the parish and translator; credited, with a link to the life and the day's page |
 | [Wikipedia's Orthodox calendar](https://en.wikipedia.org/wiki/Eastern_Orthodox_liturgical_calendar): the 366 "*Month day* (Eastern Orthodox liturgics)" pages | Most of the directory: every commemoration of the Great Synaxaristes, Russian, Georgian, Serbian and Romanian saints, pre-Schism Western saints, New Martyrs | CC BY-SA 4.0 |
-| [Azbuka Very](https://azbyka.ru/days/) (Russian) | More saints of the Russian calendar (many New Martyrs), the Life when no English one exists, icons | Public pages |
+| [Azbuka Very](https://azbyka.ru/days/) (Russian) | More saints of the Russian calendar (many New Martyrs) and their icons, from the day feed it offers to other sites; each saint's own page is linked (in Russian), not read | © Azbuka Very; credited and linked |
 | [Ispovednik Orthodox Calendar](https://api.ispovednik.org/docs/en/) (Russian, Old Calendar) | More saints of the Russian calendar; troparia, kontakia, a Life (English or Russian) and an icon when no other source has them, fetched only for the saint you open and cached | Free public API, no key; no licence stated, so credited and linked |
-| [Mystagogy Resource Center](https://www.johnsanidopoulos.com/) (John Sanidopoulos) | Lives the calendars lack, especially of Greek saints and New Martyrs, and their icons | © its author; credited and linked |
+| [Mystagogy Resource Center](https://www.johnsanidopoulos.com/) (John Sanidopoulos) | For saints the calendars give no life, especially Greek saints and New Martyrs: the opening paragraph of a post on the saint, with a link to the whole post, and its icon | © its author; only the opening is kept; credited and linked |
 | [OrthodoxWiki](https://orthodoxwiki.org/) | The History when Wikipedia has no article (always listed in Sources when it has one), and icons | GFDL / CC BY-SA 2.5; pictures as given for each file |
 | [Wikidata](https://www.wikidata.org/) | Gender, dates, birthplace and country, English names, the saint's picture, Wikipedia links; Orthodox saints with a feast day that no calendar lists | CC0 |
 | [Wikipedia](https://www.wikipedia.org/) (English, others translated) | The History | CC BY-SA 4.0 |
@@ -241,9 +249,10 @@ churches, the Old Believers and the Old Calendarists, are left out.
 
 **Lives:** opening a saint asks every source at once and shows each answer as it arrives. The calendars' namesakes are
 told apart by name, place, title and rank, and a Mystagogy post is used only if it is a life whose title names the
-saint and a second name or place, or that was published on the feast day. Answers are kept, so the saint opens
-instantly next time (**R** looks again); **Settings → Sources** switches sources off. Many saints really are known
-only by name, rank and day, and their page says so.
+saint and a second name or place, or that was published on the feast day; only its opening paragraph is kept. Answers
+are kept, so the saint opens instantly next time (**R** looks again); **Settings → Sources** switches sources off.
+Many saints really are known only by name, rank and day, and their page says so; for a saint of the Russian calendar
+it links the saint's page on Azbuka Very, which often has a life in Russian.
 
 **Feast days** are church dates: Old Calendar (Julian) churches keep each one 13 days later on the civil calendar.
 Home and Focus show both; pick your calendar in Settings.
@@ -315,6 +324,9 @@ elsewhere; on Linux and macOS `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_CACHE_
 - **saintd.exe won't start, or your antivirus stops it**: antivirus programs sometimes distrust one-file PyInstaller
   programs. Check the file against `saintd.exe.sha256` on the release page and allow it. If the window closes with an
   error, the details are in `%LOCALAPPDATA%\saintd\window-error.log`.
+- **A web page opens in the browser, not in w3m**: install w3m (see [Keys](#keys)) and check that w3m is switched on
+  in **Settings → Display & Pictures**. Pages that need JavaScript (a bot check, or a page built by its scripts) always
+  open in the browser, and so does every page in saintd's own window.
 - **`saintd --window` says it needs tkinter**: `sudo apt install python3-tk` (Debian, Ubuntu) or `brew install
   python-tk` (macOS); the python.org installers for macOS and Windows include it.
 
@@ -329,7 +341,7 @@ saintd
 The code is in `saintd/`: the sources and the build (`sources.py`, `sync.py`, `wikical.py`, `wdsaints.py`,
 `ispovednik.py`, `lives.py`, `htc.py`, `owiki.py`, `icons.py`, `db.py`, `net.py`), language (`translate.py`, `ru.py`,
 `heuristics.py`), the Church calendar (`paschalion.py`), the interface (`ui/`, `saintd.tcss`, `article.py`,
-`themes.py`), pictures (`term.py`, `graphics.py`, `mosaic.py`, `palette.py`, `art.py`, `eagle.py`, `assets/`), reading
+`browse.py`, `themes.py`), pictures (`term.py`, `graphics.py`, `mosaic.py`, `palette.py`, `art.py`, `eagle.py`, `assets/`), reading
 aloud (`tts.py`, `piper_worker.py`, `narration.py`), what differs between Linux, macOS and Windows (`system.py`), and
 saintd's own window (`window/`: a Textual driver feeding a small terminal, painted with Pillow into a tkinter window).
 The GitHub Actions check builds `saintd.exe` with PyInstaller on Windows, with `THIRD-PARTY-NOTICES.txt` gathered from
@@ -351,8 +363,9 @@ saintd is built from the work of many others. The Help (**?**) holds the same cr
 - **The screenshots** in `docs/` show lives, hymns and icons from Orthocal, the Holy Trinity Orthodox Calendar,
   OrthodoxWiki and Azbuka Very, © their owners.
 - **Reading aloud:** [Piper](https://github.com/OHF-Voice/piper1-gpl) (the Home Assistant authors, GPL-3.0) with
-  voices from [piper-voices](https://huggingface.co/rhasspy/piper-voices), each under the licence on its model card
-  (some only for non-commercial use), or your computer's own voices: RHVoice, SVOX Pico, eSpeak NG, Speech
+  voices from [piper-voices](https://huggingface.co/rhasspy/piper-voices), each under the licence on its model card,
+  which Settings shows beside it (the public-domain voices come first; some others are only for non-commercial use;
+  Jenny's voice is "Jenny (Dioco)"), or your computer's own voices: RHVoice, SVOX Pico, eSpeak NG, Speech
   Dispatcher, Festival, macOS and Windows.
 - **Translation:** MyMemory (Translated), Lingva, LibreTranslate or Ollama, whichever you choose.
 - **Software:** [Textual](https://github.com/Textualize/textual) and [Rich](https://github.com/Textualize/rich) (Will
@@ -369,8 +382,12 @@ saintd is built from the work of many others. The Help (**?**) holds the same cr
 
 ## License
 
-MIT; see [LICENSE](LICENSE). Saint Directory is an independent hobby project, not affiliated with or endorsed by any
-church, parish or publisher, or by any of the sources it reads. Their texts, icons and names belong to their owners
-and are shown under each source's own terms, credited and linked (see [Where the information comes
-from](#where-the-information-comes-from)). Found a mistake in a saint's entry, or run one of the sources and want
-something changed? Please open an issue.
+MIT; see [LICENSE](LICENSE).
+
+Content shown by the app comes from its sources under their own terms: Wikipedia text is CC BY-SA 4.0, Wikidata is
+CC0; orthocal.info and Azbuka Very content belongs to their publishers and is fetched live for personal reading.
+
+Saint Directory is an independent hobby project, not affiliated with or endorsed by any church, parish or publisher,
+or by any of the sources it reads. Their texts, icons and names belong to their owners and are shown under each
+source's own terms, credited and linked (see [Where the information comes from](#where-the-information-comes-from)).
+Found a mistake in a saint's entry, or run one of the sources and want something changed? Please open an issue.

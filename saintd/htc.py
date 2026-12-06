@@ -71,6 +71,13 @@ def fetch_day(http: Http, month: int, day: int, *, ttl: float | None = 30 * DAY)
     return parse_day(page, month, day)
 
 
+def day_url(month: int, day: int) -> str:
+    """The calendar's page for church date month/day (this year's civil date), with the day's
+    saints, readings, troparia and kontakia: the page saintd links to."""
+    c = civil_for(month, day)
+    return f"{CALENDAR}?month={c.month}&today={c.day}&year={c.year}&dt=1&header=1&lives=1&trp=1&scripture=1"
+
+
 def _clean(fragment: str) -> str:
     t = re.sub(r"<br\s*/?>", "\n", fragment, flags=re.I)
     t = re.sub(r"<[^>]+>", "", t)

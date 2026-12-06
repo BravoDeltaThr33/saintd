@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import webbrowser
 
 from textual.app import ComposeResult
 from textual.binding import Binding
@@ -85,11 +84,17 @@ the results.
 | **V** | View the icon as large as the window allows, with the troparion and kontakion (or click the icon) |
 | **R** | Refresh from the internet |
 | **T** | Table of contents |
-| **O** | Open the saint's page in your web browser |
+| **O** | The saint's pages on the web: Wikipedia, the whole Mystagogy post, Azbuka Very, the Holy Trinity calendar and more; Enter opens one (see below) |
 | **B** | Back to the list you came from (search results or the day's saints), on the same saint |
 
 Click a saint under *Also Commemorated* to open them. On wide terminals the hymns, feast days,
 the saints who share them and the sources stand in a column beside the life.
+
+**O** lists the saint's pages on the web (a saint with only one opens it at once): **Enter** opens
+the one under the cursor, and **Esc**, **Q** or **O** closes the list. A page (from the list, or a
+link you click) opens in **w3m**, here in the terminal, when w3m is installed and the page can be
+read without JavaScript, and **q** in w3m comes back to saintd. Any other page opens in your web
+browser, as every page does in saintd's own window or when **Settings → Display & Pictures** says so.
 
 ## Reading aloud
 
@@ -180,9 +185,9 @@ VIEW_KEYS = [
 
 
 class DialogViewer(MarkdownViewer):
-    """The viewer of the Help and the readings: a link opens in the web browser. A plain
-    MarkdownViewer would also try to open it as a file of its own, and the missing file
-    stopped saintd (a click on orthocal.info under the readings did)."""
+    """The viewer of the Help and the readings: a link opens as Focus's do (in w3m or the web
+    browser). A plain MarkdownViewer would also try to open it as a file of its own, and the
+    missing file stopped saintd (a click on orthocal.info under the readings did)."""
 
     def __init__(self, markdown: str, *, id: str) -> None:
         super().__init__(markdown, id=id, show_table_of_contents=False, open_links=False)
@@ -191,10 +196,7 @@ class DialogViewer(MarkdownViewer):
         message.prevent_default()           # skip MarkdownViewer.go()
         message.stop()
         if message.href.startswith(("http://", "https://")):
-            try:
-                webbrowser.open(message.href)
-            except Exception:
-                pass
+            self.app.open_page(message.href)
 
 
 class HelpScreen(ModalScreen):
@@ -292,6 +294,63 @@ class ConfirmWipe(ModalScreen[bool]):
         self.dismiss(False)
 
 
+class WebPages(ModalScreen):
+    """O in Focus: the saint's pages on the web. Dismissed with the address chosen, or None."""
+
+    BINDINGS = [Binding("escape", "close", show=False), Binding(keys("q", "o"), "close", show=False),
+                Binding("question_mark", "app.help", show=False), *VIEW_KEYS]
+
+    def __init__(self, saint: str, pages: list[tuple[str, str]], opener: str = "browser") -> None:
+        super().__init__()
+        self.saint = saint
+        self.pages = pages
+        self.opener = opener
+
+    def compose(self) -> ComposeResult:
+        from rich.text import Text
+        from textual.widgets import OptionList
+        from textual.widgets.option_list import Option
+
+        from ..browse import short
+        how = ("Enter opens it in w3m, here in the terminal (q in w3m comes back); a page that needs "
+               "JavaScript opens in your web browser." if self.opener == "w3m" else
+               "Enter opens it in your web browser.")
+        with Vertical(id="web-box"):
+            yield Static("WEB PAGES", id="web-title")
+            yield Static(f"{self.saint}: choose a page. {how}", id="web-text")
+            opts = []
+            for i, (label, url) in enumerate(self.pages):
+                t = Text()
+                t.append(label, style="bold")
+                t.append("\n" + short(url, 76), style="dim")
+                opts.append(Option(t, id=str(i)))
+            yield OptionList(*opts, id="web-list")
+            with Horizontal(classes="btn-row"):
+                yield Button("Open", id="web-open", variant="primary")
+                yield Button("Close", id="web-close")
+
+    def on_mount(self) -> None:
+        from textual.widgets import OptionList
+        ol = self.query_one("#web-list", OptionList)
+        ol.highlighted = 0 if ol.option_count else None
+        ol.focus()
+
+    def on_option_list_option_selected(self, ev) -> None:
+        self.dismiss(self.pages[int(ev.option.id)][1])
+
+    def on_button_pressed(self, ev: Button.Pressed) -> None:
+        from textual.widgets import OptionList
+        if ev.button.id == "web-open":
+            ol = self.query_one("#web-list", OptionList)
+            if ol.highlighted is not None:
+                self.dismiss(self.pages[ol.highlighted][1])
+                return
+        self.dismiss(None)
+
+    def action_close(self) -> None:
+        self.dismiss(None)
+
+
 class VoicePicker(ModalScreen):
     """The first time something is read aloud with Piper installed but no voice
     yet: choose a natural voice to download (once), or use the system voice.
@@ -307,17 +366,21 @@ class VoicePicker(ModalScreen):
 
         from .. import tts
         piper = tts.ENGINES["piper"]
-        voices = [v for v in piper.voices() if not v.installed][: self.SUGGESTED]
+        voices = [v for v in piper.voices() if not v.installed
+                  and v.licence in (tts.PUBLIC_DOMAIN, tts.CC0)][: self.SUGGESTED]      # the free ones
         with Vertical(id="voice-box"):
             yield Static("CHOOSE A READING VOICE", id="voice-title")
             yield Static("Saint Directory can read the lives of the saints aloud. Piper's natural voices are "
-                         "downloaded once (60–115 MB) and then work without the internet. You can change the voice, "
-                         "the speed or the engine any time in Settings → Voice & Reading aloud.", id="voice-text")
+                         "downloaded once (60–115 MB) and then work without the internet. These are in the public "
+                         "domain; Settings → Voice & Reading aloud has more, each with its licence, and there you "
+                         "can change the voice, the speed or the engine any time.", id="voice-text")
             opts = []
             for v in voices:
                 t = Text()
                 t.append(v.label.split(" — ")[0], style="bold")
                 t.append(f" — {v.note}")
+                if v.licence:
+                    t.append(f" — {v.licence}", style="italic")
                 t.append(f"   {v.size / 1e6:.0f} MB", style="dim")
                 opts.append(Option(t, id=v.id))
             yield OptionList(*opts, id="voice-list")

@@ -55,6 +55,11 @@ class Voice:
     note: str = ""
     installed: bool = True
     size: int = 0                 # bytes to download (Piper voices not yet on this computer)
+    licence: str = ""             # a Piper voice's licence, from its model card
+
+    def with_licence(self) -> str:
+        """The label, and the voice's licence when it has one (what the pickers show)."""
+        return f"{self.label} — {self.licence}" if self.licence else self.label
 
 
 ENGINE_ORDER = list(TTS_ENGINES)            # the engines this kind of computer can have, best first
@@ -169,30 +174,42 @@ class Engine:
 
 PIPER_HF = "https://huggingface.co/rhasspy/piper-voices/resolve/main/"
 
-# English voices worth suggesting, with a word about each; the first ones are offered first.
-PIPER_VOICES: dict[str, tuple[str, str]] = {
-    "en_GB-alan-medium": ("Alan", "British English, male"),
-    "en_US-ryan-high": ("Ryan", "American English, male, high quality"),
-    "en_GB-cori-high": ("Cori", "British English, female, high quality"),
-    "en_US-lessac-medium": ("Lessac", "American English, female"),
-    "en_GB-northern_english_male-medium": ("Northern English", "British English, male"),
-    "en_US-john-medium": ("John", "American English, male, deep"),
-    "en_US-norman-medium": ("Norman", "American English, male, older"),
-    "en_GB-jenny_dioco-medium": ("Jenny", "British English, female"),
-    "en_US-joe-medium": ("Joe", "American English, male"),
-    "en_US-amy-medium": ("Amy", "American English, female"),
-    "en_US-kristin-medium": ("Kristin", "American English, female"),
-    "en_US-ryan-medium": ("Ryan", "American English, male"),
-    "en_US-lessac-high": ("Lessac", "American English, female, high quality"),
-    "en_GB-alba-medium": ("Alba", "Scottish English, female"),
-    "en_US-hfc_male-medium": ("HFC male", "American English, male"),
-    "en_US-hfc_female-medium": ("HFC female", "American English, female"),
-    "en_US-bryce-medium": ("Bryce", "American English, male"),
-    "en_US-ljspeech-high": ("LJ Speech", "American English, female, high quality"),
-    "en_GB-cori-medium": ("Cori", "British English, female"),
-    "en_GB-southern_english_female-low": ("Southern English", "British English, female, small"),
-    "en_GB-alan-low": ("Alan", "British English, male, small"),
-    "en_US-amy-low": ("Amy", "American English, female, small"),
+# Each voice's licence, as its model card in the piper-voices collection gives it (checked 2026-12-06).
+PUBLIC_DOMAIN = "public domain"
+CC0 = "CC0, public domain"
+CC_BY = "CC BY 4.0: free, with credit"
+CC_BY_SA = "CC BY-SA 4.0: free, with credit"
+JENNY = "free, if named “Jenny (Dioco)”"
+NON_COMMERCIAL = "CC BY-NC-SA 4.0: not for commercial use"
+RESEARCH = "a research licence only"
+RESERVED = "all rights reserved, not for commercial use"
+NOT_STATED = "no licence stated"
+
+# English voices worth suggesting: (name, a word about the voice, its licence). The public-domain
+# ones come first, and the first-run picker offers the first of them.
+PIPER_VOICES: dict[str, tuple[str, str, str]] = {
+    "en_US-norman-medium": ("Norman", "American English, male, older", PUBLIC_DOMAIN),
+    "en_US-john-medium": ("John", "American English, male, deep", PUBLIC_DOMAIN),
+    "en_US-kristin-medium": ("Kristin", "American English, female", PUBLIC_DOMAIN),
+    "en_GB-cori-high": ("Cori", "British English, female, high quality", PUBLIC_DOMAIN),
+    "en_US-joe-medium": ("Joe", "American English, male", CC0),
+    "en_US-bryce-medium": ("Bryce", "American English, male", PUBLIC_DOMAIN),
+    "en_US-ljspeech-high": ("LJ Speech", "American English, female, high quality", PUBLIC_DOMAIN),
+    "en_GB-alba-medium": ("Alba", "Scottish English, female", CC_BY),
+    "en_GB-cori-medium": ("Cori", "British English, female", CC_BY),
+    "en_GB-northern_english_male-medium": ("Northern English", "British English, male", CC_BY_SA),
+    "en_GB-southern_english_female-low": ("Southern English", "British English, female, small", CC_BY_SA),
+    "en_GB-jenny_dioco-medium": ("Jenny (Dioco)", "British English, female", JENNY),
+    "en_US-ryan-high": ("Ryan", "American English, male, high quality", NON_COMMERCIAL),
+    "en_US-ryan-medium": ("Ryan", "American English, male", NON_COMMERCIAL),
+    "en_US-hfc_male-medium": ("HFC male", "American English, male", NON_COMMERCIAL),
+    "en_US-hfc_female-medium": ("HFC female", "American English, female", NON_COMMERCIAL),
+    "en_US-lessac-medium": ("Lessac", "American English, female", RESEARCH),
+    "en_US-lessac-high": ("Lessac", "American English, female, high quality", RESEARCH),
+    "en_GB-alan-medium": ("Alan", "British English, male", RESERVED),
+    "en_GB-alan-low": ("Alan", "British English, male, small", RESERVED),
+    "en_US-amy-medium": ("Amy", "American English, female", NOT_STATED),
+    "en_US-amy-low": ("Amy", "American English, female, small", NOT_STATED),
 }
 _APPROX_SIZE = {"x_low": 28_000_000, "low": 63_000_000, "medium": 63_000_000, "high": 114_000_000}
 
@@ -368,11 +385,12 @@ class PiperEngine(Engine):
         have = self.installed_keys()
         order = list(PIPER_VOICES) + [k for k in have if k not in PIPER_VOICES]
         for key in order:
-            name, note = PIPER_VOICES.get(key, (key.split("-")[1].replace("_", " ").title(), key.split("-")[0]))
+            name, note, licence = PIPER_VOICES.get(key, (key.split("-")[1].replace("_", " ").title(),
+                                                         key.split("-")[0], ""))
             q = piper_quality(key)
             label = f"{name} — {note}" + (f" ({q})" if q and "quality" not in note and "small" not in note else "")
             size = sum(s for _, s, _ in piper_files(key)) if key not in have else 0
-            out.append(Voice(key, label, note, installed=key in have, size=size))
+            out.append(Voice(key, label, note, installed=key in have, size=size, licence=licence))
         return sorted(out, key=lambda v: not v.installed)
 
     def synth(self, text: str, voice: str, rate: float, out: Path) -> None:

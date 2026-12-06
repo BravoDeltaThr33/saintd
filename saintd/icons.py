@@ -4,8 +4,10 @@ In order of preference:
 
 1. the saint's Wikidata image (P18) on Wikimedia Commons, as a standard-size
    thumbnail (no API call needed: thumbnail URLs follow from the file name);
-2. the first icon on the saint's Azbuka Very page;
-3. the first picture in the saint's Mystagogy Resource Center post.
+2. the saint's icon on OrthodoxWiki;
+3. the saint's icon in Azbuka Very's day feed (the widget it offers to other sites);
+4. the saint's icon in the Ispovednik calendar;
+5. the first picture in the saint's Mystagogy Resource Center post.
 
 Icons are downloaded only when a saint is opened (or shown as Saint of the Day)
 and kept under ~/.cache/saintd/icons.
@@ -53,14 +55,21 @@ _AZ_ICON = re.compile(r"https://azbyka\.ru/days/(?:cache/\d+x\d+/)?storage/image
                       re.I)
 
 
-def azbyka_icon_url(page: str) -> str | None:
-    """The saint's first icon on an Azbuka Very page, at the 400x320 size."""
-    m = _AZ_ICON.search(page or "")
-    if not m:
+def azbyka_feed_icon(imgs: list[str], slug: str) -> str | None:
+    """The saint's icon in Azbuka Very's day feed (the pictures it offers other sites with
+    the day's saints, each linked to its saint's page), the larger of the two sizes the feed
+    gives. None when the day's feed has no icon of this saint."""
+    if not slug:
         return None
-    url = m.group(0)
-    path = re.sub(r"^https://azbyka\.ru/days/(?:cache/\d+x\d+/)?", "", url)
-    return f"https://azbyka.ru/days/cache/400x320/{path}"
+    for im in imgs or []:
+        h = re.search(r'href="https://azbyka\.ru/days/([^"#?]+?)/?"', im)
+        if not (h and h.group(1) == slug):
+            continue
+        found = _AZ_ICON.findall(im)
+        if found:
+            return max(found, key=lambda u: [int(x) for x in re.findall(r"/cache/(\d+)x(\d+)/", u)[0]]
+                       if "/cache/" in u else [0, 0])
+    return None
 
 
 _BLOGGER_IMG = re.compile(r'<img[^>]+src="(https://blogger\.googleusercontent\.com/img/[^"]+)"', re.I)

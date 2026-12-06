@@ -128,7 +128,7 @@ SAINT_COLS = [
 ]
 
 # story sources that are lives of the saint (the others are notes, hymns and links)
-LIFE_SOURCES = ("orthocal", "htc", "mystagogy", "azbyka-life", "isp-life")
+LIFE_SOURCES = ("orthocal", "htc", "mystagogy", "isp-life")
 LIFE_SQL = ",".join(f"'{x}'" for x in LIFE_SOURCES)
 # story sources that are hymns: the Holy Trinity calendar's, else Ispovednik's (see hymns_of)
 HYMN_SOURCES = ("htc-hymn", "isp-hymn")
@@ -172,6 +172,42 @@ class DB:
             if "url" not in st_cols:
                 self.con.execute("ALTER TABLE stories ADD COLUMN url TEXT NOT NULL DEFAULT ''")
             self.con.commit()
+            self._keep_less()
+
+    def _keep_less(self) -> None:
+        """Since 2.9 saintd keeps no more of a Mystagogy Resource Center post than its opening
+        paragraph, and nothing of Azbuka Very's saint pages (it reads only the day feed Azbuka
+        offers to other sites). Earlier versions kept whole posts, translated Azbuka lives and
+        the pages themselves: cut them down once."""
+        if self.meta("kept_texts") == "2.9":
+            return
+        import re
+
+        from .lives import mystagogy_opening
+        from .text import html_to_text
+
+        def flat(text: str) -> str:
+            return re.sub(r"\s+", " ", text).strip()
+
+        for r in self.con.execute("SELECT rowid, html FROM stories WHERE source='mystagogy'").fetchall():
+            opening = mystagogy_opening(r[1] or "")
+            if opening:
+                self.con.execute("UPDATE stories SET html=? WHERE rowid=?", (opening, r[0]))
+            else:
+                self.con.execute("DELETE FROM stories WHERE rowid=?", (r[0],))
+        lives = " ".join(flat(html_to_text(r[0] or "")) for r in
+                         self.con.execute("SELECT html FROM stories WHERE source='azbyka-life'").fetchall())
+        if lives:                                   # their translations, kept to save asking twice
+            for r in self.con.execute("SELECT rowid, out FROM translations WHERE src='ru' AND tgt='en' "
+                                      "AND length(out) > 200").fetchall():
+                if flat(r[1])[:300] in lives:
+                    self.con.execute("DELETE FROM translations WHERE rowid=?", (r[0],))
+        self.con.execute("DELETE FROM stories WHERE source='azbyka-life'")
+        self.con.execute("DELETE FROM http_cache WHERE (url LIKE 'https://www.johnsanidopoulos.com/%' AND url NOT "
+                         "LIKE 'https://www.johnsanidopoulos.com/feeds/%') OR (url LIKE 'https://azbyka.ru/%' AND "
+                         "url NOT LIKE 'https://azbyka.ru/days/widgets/%')")
+        self.con.execute("INSERT OR REPLACE INTO meta(k, v) VALUES('kept_texts', '2.9')")
+        self.con.commit()
 
     def close(self) -> None:
         with self.lock:
