@@ -36,6 +36,7 @@ F1 Home  F2 Search  F3 Focus  F4 Settings  P listen  ? Help  / search box  Esc t
 - **Reading voices.** The first time you listen, saintd offers public-domain Piper voices (Norman, John, Kristin,
   Cori, Joe, Bryce), and Settings shows each voice's licence. Jenny is named "Jenny (Dioco)", as her licence asks.
 - `LICENSE` is now the plain MIT text; its note on the sources' own terms moved to [License](#license).
+- New screenshots, of St Monica: her Wikipedia article and a public-domain painting from Wikimedia Commons.
 
 Earlier: **2.8.3** the gilded kiot credited; **2.8.2** credits in the Help and here, and the licences of everything
 inside saintd.exe; **2.8.1** every key, button and setting checked against the Help, the status bar and this README;
@@ -360,8 +361,14 @@ saintd is built from the work of many others. The Help (**?**) holds the same cr
   Commons](https://commons.wikimedia.org/wiki/File:Flag_of_the_Greek_Orthodox_Church.svg), in the public domain. The
   three-bar cross, the icon blank and the colour-block pictures are drawn by saintd's own code.
 - **The gilded kiot** around the icons was made for saintd with [Google Gemini](https://gemini.google.com/).
-- **The screenshots** in `docs/` show lives, hymns and icons from Orthocal, the Holy Trinity Orthodox Calendar,
-  OrthodoxWiki and Azbuka Very, © their owners.
+- **The screenshots** in `docs/` show text from Wikipedia, shortened by saintd: the article [Saint
+  Monica](https://en.wikipedia.org/wiki/Saint_Monica) and the calendar pages for [May
+  4](https://en.wikipedia.org/wiki/May_4_(Eastern_Orthodox_liturgics)), [August
+  27](https://en.wikipedia.org/wiki/August_27_(Eastern_Orthodox_liturgics)) and [October
+  24](https://en.wikipedia.org/wiki/October_24_(Eastern_Orthodox_liturgics)), by their authors, under [CC BY-SA
+  4.0](https://creativecommons.org/licenses/by-sa/4.0/), which the screenshots are shared under too. The icon is
+  Piero della Francesca's [*Saint Monica*](https://commons.wikimedia.org/wiki/File:Piero,_santa_monaca.jpg) (about
+  1455–60, public domain), and the readings are from the King James Version (public domain).
 - **Reading aloud:** [Piper](https://github.com/OHF-Voice/piper1-gpl) (the Home Assistant authors, GPL-3.0) with
   voices from [piper-voices](https://huggingface.co/rhasspy/piper-voices), each under the licence on its model card,
   which Settings shows beside it (the public-domain voices come first; some others are only for non-commercial use;

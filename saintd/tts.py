@@ -58,8 +58,12 @@ class Voice:
     licence: str = ""             # a Piper voice's licence, from its model card
 
     def with_licence(self) -> str:
-        """The label, and the voice's licence when it has one (what the pickers show)."""
-        return f"{self.label} — {self.licence}" if self.licence else self.label
+        """The label with the voice's licence right after the name, when it has one (what the pickers
+        show; a narrow list cuts the end of the line, so the licence comes before the description)."""
+        if not self.licence:
+            return self.label
+        name, sep, rest = self.label.partition(" — ")
+        return f"{name} · {self.licence}" + (f" — {rest}" if sep else "")
 
 
 ENGINE_ORDER = list(TTS_ENGINES)            # the engines this kind of computer can have, best first
