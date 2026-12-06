@@ -31,9 +31,10 @@ SOURCES = [
         "url": "https://azbyka.ru/days/widgets/presentations.json",
         "lang": "Russian → English",
         "key": "None",
-        "provides": "Russian Church calendar: extra saints, New Martyrs, centuries; the saint's page "
-                    "(azbyka.ru/days/sv-…) gives the Russian life, translated when no English one exists",
-        "terms": "Public calendar widget feed and saint pages (fetched when you open a saint)",
+        "provides": "Russian Church calendar: extra saints, New Martyrs, centuries and icons, from the day feed "
+                    "it offers to other websites; each saint's page (azbyka.ru/days/sv-…) is linked, not read",
+        "terms": "The calendar widget feed Azbuka Very offers to other websites, read once per day when building "
+                 "and cached; © Azbuka Very, credited and linked",
         "probe": "https://azbyka.ru/days/widgets/presentations.json",
     },
     {
@@ -56,10 +57,11 @@ SOURCES = [
         "url": "https://www.johnsanidopoulos.com/feeds/posts/summary?alt=json&q=…",
         "lang": "English",
         "key": "None",
-        "provides": "Lives and Synaxarion entries for thousands of saints, especially Greek saints and New "
-                    "Martyrs, found through the blog's public search feed when the calendars give no Life, and "
-                    "the post's icon",
-        "terms": "Public Blogger feed; text © John Sanidopoulos, credited and linked on every page that uses it",
+        "provides": "The opening paragraph of its post on a saint (especially Greek saints and New Martyrs), "
+                    "found through the blog's public search feed when the calendars give no Life, with a link to "
+                    "the whole post, and the post's icon",
+        "terms": "Public Blogger feed; text © John Sanidopoulos: saintd keeps only a post's opening paragraph, "
+                 "credited and linked to the whole post",
         "probe": "https://www.johnsanidopoulos.com/feeds/posts/summary?alt=json&max-results=1",
     },
     {
@@ -83,7 +85,8 @@ SOURCES = [
         "provides": "Lives of the saints (translated by Fr. S. Janos) and the day's troparia and kontakia, "
                     "for the saints you open",
         "terms": "Calendar service of Holy Trinity Russian Orthodox Church, Baltimore, offered to other sites "
-                 "(\u201cFor Webmasters\u201d); fetched once per day page and cached \u2014 never downloaded in bulk",
+                 "(\u201cFor Webmasters\u201d); fetched only for a saint you open (and Home's Saint of the Day), "
+                 "once per day page, cached \u2014 never downloaded in bulk; credited and linked",
         "probe": "https://www.holytrinityorthodox.com/htc/orthodox-calendar/",
     },
     {
@@ -106,8 +109,8 @@ SOURCES = [
         "lang": "Images",
         "key": "None",
         "provides": "Icons of the saints: the Wikidata image on Wikimedia Commons, else the saint's icon on "
-                    "OrthodoxWiki, Azbuka Very, Ispovednik or the Mystagogy post; downloaded once, kept in "
-                    "~/.cache/saintd/icons",
+                    "OrthodoxWiki, in Azbuka Very's day feed, on Ispovednik or in the Mystagogy post; downloaded "
+                    "once, kept in ~/.cache/saintd/icons",
         "terms": "Each icon's source is credited on the saint's Focus page",
         "probe": "",
     },

@@ -6,7 +6,6 @@ the sources. P reads it all aloud, following the paragraph being read."""
 from __future__ import annotations
 
 import time
-import webbrowser
 
 from rich.console import Group
 from rich.table import Table
@@ -20,7 +19,7 @@ from textual.widgets import Tree
 from textual.widgets.markdown import MarkdownTableOfContents
 
 from .. import narration as N
-from ..article import MONTHS, old_calendar_civil, web_url
+from ..article import MONTHS, old_calendar_civil, web_pages
 from ..db import LIFE_SOURCES
 from ..graphics import Headpiece, SaintIcon
 from ..net import Cancelled
@@ -33,8 +32,8 @@ Choose a saint on **Home** (F1) — from the day's commemorations — or on the 
 and everything known about them opens here:
 
 - the saint's **icon** in its gilded frame (a true picture where the terminal can show one, colour blocks elsewhere),
-- the **Life** from the Synaxarion, the Holy Trinity calendar, the Mystagogy Resource Center,
-  the Russian Lives of the Saints or the Ispovednik calendar,
+- the **Life** from the Synaxarion, the Holy Trinity calendar or the Ispovednik calendar, or the opening
+  of a post on the Mystagogy Resource Center with a link to the whole post,
 - the saint's **troparion and kontakion**,
 - the **history** from Wikipedia or OrthodoxWiki (translated when the only article is in another language),
 - feast days on the New and Old Calendars, and the saints who share them,
@@ -43,7 +42,7 @@ and everything known about them opens here:
 Press **P** to have the life **read aloud** — the paragraph being read is highlighted and kept in view.
 
 Keys here: **[ ]** previous/next saint · **P** listen · **V** the icon, large · **F** save {saved} · **I** header ·
-**R** refresh · **T** contents · **O** open in your browser · **B** back · **?** all keys
+**R** refresh · **T** contents · **O** web pages · **B** back · **?** all keys
 """
 
 
@@ -55,7 +54,7 @@ def welcome(g: dict) -> str:
 
 SKIP_READING = ("at a glance", "commemorations", "also commemorated", "sources")
 SOURCE_NAMES = (("orthocal", "OCA Synaxarion"), ("htc", "Holy Trinity calendar"), ("htc-hymn", "Holy Trinity hymns"),
-                ("mystagogy", "Mystagogy"), ("azbyka-life", "Azbuka Very life"), ("isp-life", "Ispovednik life"),
+                ("mystagogy", "Mystagogy"), ("isp-life", "Ispovednik life"),
                 ("isp-hymn", "Ispovednik hymns"), ("wikical", "Wikipedia calendar"), ("orthodoxwiki", "OrthodoxWiki"))
 
 
@@ -113,7 +112,7 @@ class FocusPane(LazyPage, Vertical):
     BINDINGS = [
         Binding(keys("r"), "refresh_article", "Refresh", show=False),
         Binding(keys("t"), "toggle_toc", "Contents", show=False),
-        Binding(keys("o"), "open_browser", "Open in browser", show=False),
+        Binding(keys("o"), "open_browser", "Web pages", show=False),
         Binding(keys("b"), "back", "Back", show=False),
         Binding(keys("f"), "toggle_saved", "Save", show=False),
         Binding(keys("i"), "toggle_header", "Header", show=False),
@@ -151,7 +150,7 @@ class FocusPane(LazyPage, Vertical):
             yield Button("Listen", id="fx-listen", compact=True)
             yield Button("Refresh", id="fx-refresh", compact=True)
             yield Button("Contents", id="fx-toc", compact=True)
-            yield Button("Browser", id="fx-browser", compact=True)
+            yield Button("Web", id="fx-browser", compact=True)
             yield Static(id="focus-status")
         with Horizontal(id="focus-hero"):
             yield SaintIcon(id="hero-icon")
@@ -205,7 +204,7 @@ class FocusPane(LazyPage, Vertical):
                   "#fx-save": f"{g['saved']} Saved" if saved else f"{g['unsaved']} Save",
                   "#fx-listen": self._listen_label(g),
                   "#fx-refresh": f"{g['refresh']} Refresh", "#fx-toc": f"{g['toc']} Contents",
-                  "#fx-browser": f"{g['out']} Browser"}
+                  "#fx-browser": f"{g['out']} Web"}
         for wid, label in labels.items():
             b = self.query_one(wid, Button)
             if str(b.label) != label:
@@ -288,7 +287,7 @@ class FocusPane(LazyPage, Vertical):
             out.append(("Russian calendar", s["ru_en"]))
         stories = {st["source"] for st in ctx.db.stories(s["id"])}
         srcs = [name for key, name in SOURCE_NAMES if key in stories or (key == "orthocal" and "|orthocal|" in s["sources"])]
-        if "|azbyka|" in s["sources"] and "azbyka-life" not in stories:
+        if "|azbyka|" in s["sources"]:
             srcs.append("Azbuka Very")
         if "|ispovednik|" in s["sources"] and not stories & {"isp-life", "isp-hymn"}:
             srcs.append("Ispovednik")
@@ -623,20 +622,24 @@ class FocusPane(LazyPage, Vertical):
             self.action_view_icon()
 
     def action_open_browser(self) -> None:
+        """O: the saint's pages on the web, to read in w3m or the web browser."""
         if not self.sid:
             self.set_status("Open a saint first.")
             return
         ctx = self.app.ctx
         s = ctx.db.get_saint(self.sid)
-        url = web_url(s, ctx.db.article(self.sid), ctx.db.stories(self.sid), ctx.articles.isp_page(s)) if s else None
-        if url:
-            try:
-                webbrowser.open(url)
-                self.set_status(f"Opened {url}")
-            except Exception:
-                self.set_status(url)
-        else:
+        pages = web_pages(s, ctx.db.article(self.sid), ctx.db.stories(self.sid), ctx.articles.isp_page(s)) if s else []
+        if not pages:
             self.set_status("No web page is linked for this saint yet.")
+        elif len(pages) == 1:
+            self.app.open_page(pages[0][1])
+        else:
+            from .modals import WebPages
+
+            def chosen(url: str | None) -> None:
+                if url:
+                    self.app.open_page(url)
+            self.app.push_screen(WebPages(s["name"], pages, self.app.page_opener()), chosen)
 
     def action_back(self) -> None:
         """Back to the list the saint came from, with the cursor on the saint."""
@@ -704,10 +707,7 @@ class FocusPane(LazyPage, Vertical):
             self.post_message(OpenSaint(sid, context=same or [sid], origin=self.origin))
         elif href.startswith("http"):
             ev.prevent_default()
-            try:
-                webbrowser.open(href)
-            except Exception:
-                pass
+            self.app.open_page(href)
 
     def focus_first(self) -> None:
         self.when_built(lambda: self.query_one("#article", MarkdownViewer).document.focus(), focus=True)

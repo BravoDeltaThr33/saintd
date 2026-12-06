@@ -406,6 +406,20 @@ VoicePicker { align: center middle; background: $background 70%; }
 #voice-list { height: auto; max-height: 10; border: tall $muted; }
 #voice-list:focus { border: tall $primary; }
 #voice-status { height: auto; margin-top: 1; }
+WebPages { align: center middle; background: $background 70%; }
+#web-box {
+    width: 90;
+    max-width: 96%;
+    height: auto;
+    max-height: 96%;
+    border: double $primary;
+    background: $surface;
+    padding: 1 2;
+}
+#web-title { color: $primary; text-style: bold; margin-bottom: 1; }
+#web-text { margin-bottom: 1; }
+#web-list { height: auto; max-height: 18; border: tall $muted; }
+#web-list:focus { border: tall $primary; }
 
 /* ---------------------------------------------------------------- status bar */
 #statusbar {

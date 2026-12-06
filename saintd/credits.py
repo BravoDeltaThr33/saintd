@@ -17,11 +17,14 @@ owners and are shown under each source's terms.
 - **Orthocal**: the calendar of saints, Lives (used by permission of John Brady, Abba Moses), and each day's rank,
   fast and Scripture readings (the King James Version and other public-domain translations). Free public API.
 - **Holy Trinity Orthodox Calendar** (Holy Trinity Russian Orthodox Church, Baltimore): Lives translated by
-  Fr. S. Janos, troparia and kontakia. © the parish and its translators; offered to other sites.
+  Fr. S. Janos, troparia and kontakia, read only for a saint you open. © the parish and its translators; offered
+  to other sites.
 - **Wikipedia**: most of the directory (its Orthodox calendar pages) and the History. CC BY-SA 4.0.
-- **Azbuka Very**: saints of the Russian calendar, Lives and icons. © Azbuka Very.
+- **Azbuka Very**: saints of the Russian calendar and their icons, from the day feed it offers to other sites;
+  each saint's own page is linked. © Azbuka Very.
 - **Ispovednik Orthodox Calendar**: saints of the Russian calendar, hymns, Lives and icons. © its publisher.
-- **Mystagogy Resource Center** (John Sanidopoulos): Lives the calendars lack, and icons. © its author.
+- **Mystagogy Resource Center** (John Sanidopoulos): the opening paragraph of a post, linked to the whole post,
+  when the calendars have no Life, and icons. © its author.
 - **OrthodoxWiki**: the History when Wikipedia has none, and icons. Text GFDL / CC BY-SA 2.5; pictures as given
   for each file.
 - **Wikidata**: facts, pictures and links, and the saints no calendar lists. CC0.
@@ -40,8 +43,9 @@ icon. Settings shows every source's terms (Data sources & API information) and s
 **Reading aloud and translation**
 
 - Piper (the Home Assistant authors, GPL-3.0), with voices from the piper-voices collection on Hugging Face, each
-  under the licence on its model card (some only for non-commercial use); or the voices already on your computer:
-  RHVoice, SVOX Pico, eSpeak NG, Speech Dispatcher, Festival, or those of macOS and Windows.
+  under the licence on its model card, which Settings shows beside it: the public-domain voices come first, and
+  some others are only for non-commercial use. Jenny's voice is "Jenny (Dioco)". Or the voices already on your
+  computer: RHVoice, SVOX Pico, eSpeak NG, Speech Dispatcher, Festival, or those of macOS and Windows.
 - Translation by the service you choose: MyMemory (Translated), Lingva, LibreTranslate or Ollama.
 
 **Software**

@@ -29,6 +29,8 @@ from .common import LazyPage, glyphs, set_content
 # saintd.exe holds Python and saintd in one file, so Piper (a Python package) cannot be added to it
 PROGRAM_VOICES = ("saintd.exe reads aloud with the voices that come with Windows. For Piper's natural voices, "
                   "install saintd with install.ps1 (see the README).")
+PIPER_LICENCES = ("Each natural voice shows its licence, from its model card in the piper-voices collection; "
+                  "the public-domain voices come first.")
 
 SOURCE_SWITCHES = (
     ("include_greek", "Include Greek-tradition commemorations (orthocal)"),
@@ -41,8 +43,8 @@ SOURCE_SWITCHES = (
     ("translate_articles", "Translate non-English Wikipedia articles when no English one exists"),
     ("use_htc", "Read lives, troparia and kontakia from the Holy Trinity Orthodox Calendar"),
     ("use_orthodoxwiki", "Use OrthodoxWiki articles when Wikipedia has none"),
-    ("use_mystagogy", "Look up lives on the Mystagogy Resource Center when the calendars have none"),
-    ("use_azbyka_lives", "Translate the Russian life from Azbuka Very when no English life exists"),
+    ("use_mystagogy", "Show the opening of a Mystagogy Resource Center post, with a link to it, when the "
+                      "calendars have no life"),
     ("use_ispovednik_texts", "Take hymns, a life and an icon from the Ispovednik API when other sources have none"),
 )
 
@@ -126,6 +128,11 @@ class SettingsPane(LazyPage, VerticalScroll):
         sw.compose_add_child(Switch(value=bool(cfg["show_icons"]), id="sw-show_icons", classes="mini"))
         sw.compose_add_child(Label("Download and show icons of the saints", classes="sw-label"))
         disp.compose_add_child(sw)
+        sw = Horizontal(classes="sw-row")
+        sw.compose_add_child(Switch(value=bool(cfg["w3m"]), id="sw-w3m", classes="mini"))
+        sw.compose_add_child(Label("Open web pages in w3m, here in the terminal (pages that need JavaScript open "
+                                   "in your web browser)", classes="sw-label"))
+        disp.compose_add_child(sw)
         disp.compose_add_child(Static(id="term-report", classes="term-report"))
         yield disp
         # ------------------------------------------------------- reading aloud
@@ -159,6 +166,7 @@ class SettingsPane(LazyPage, VerticalScroll):
                                      Button("Install Piper", id="tts-install", compact=True), id="tts-get-row"))
         voice.compose_add_child(ProgressBar(id="tts-progress", show_eta=False))
         voice.compose_add_child(Static(PROGRAM_VOICES if system.PROGRAM else "", id="tts-status", classes="hint"))
+        voice.compose_add_child(Static("" if system.PROGRAM else PIPER_LICENCES, id="tts-licences", classes="hint"))
         yield voice
         # ------------------------------------------------------- calendar
         calp = Vertical(id="set-cal", classes="panel")
@@ -253,14 +261,15 @@ class SettingsPane(LazyPage, VerticalScroll):
         self._log.clear()
         self.query_one("#api-notes", Static).update(
             "No API keys or paid subscriptions are needed. Lives come from orthocal.info and, for saints it has no "
-            "Life for, from the Holy Trinity Orthodox Calendar, the Mystagogy Resource Center (English), the "
-            "saint's Azbuka Very page or the Ispovednik API (translated); hymns from the Holy Trinity calendar, "
-            "else from the Ispovednik API; most of the directory comes from Wikipedia's 366 Orthodox calendar day "
-            "pages, more of the Russian calendar from Azbuka Very and the Ispovednik API, and Orthodox saints no "
-            "calendar lists from Wikidata; facts from Wikidata (CC0); articles from "
-            "Wikipedia (CC BY-SA 4.0) and OrthodoxWiki (GFDL / CC BY-SA 2.5), credited on every Focus page; icons "
-            "from Wikimedia Commons, OrthodoxWiki, Azbuka Very, Ispovednik and the Mystagogy Resource Center; the "
-            "day's feasts, fast and Scripture readings from orthocal.info.")
+            "Life for, from the Holy Trinity Orthodox Calendar or the Ispovednik API (translated); for others, the "
+            "opening of a post on the Mystagogy Resource Center with a link to the whole post, or a link to the "
+            "saint's page on Azbuka Very; hymns from the Holy Trinity calendar, else from the Ispovednik API; most "
+            "of the directory comes from Wikipedia's 366 Orthodox calendar day pages, more of the Russian calendar "
+            "from Azbuka Very's day feed and the Ispovednik API, and Orthodox saints no calendar lists from "
+            "Wikidata; facts from Wikidata (CC0); articles from Wikipedia (CC BY-SA 4.0) and OrthodoxWiki "
+            "(GFDL / CC BY-SA 2.5), credited on every Focus page; icons from Wikimedia Commons, OrthodoxWiki, "
+            "Azbuka Very's day feed, Ispovednik and the Mystagogy Resource Center; the day's feasts, fast and "
+            "Scripture readings from orthocal.info.")
         self._highlight_choices()
         self.query_one("#tts-progress", ProgressBar).display = False
         self._voice_stop: threading.Event | None = None
@@ -352,7 +361,7 @@ class SettingsPane(LazyPage, VerticalScroll):
         sel = self.query_one("#tts-voice", Select)
         voices = [v for v in e.voices() if v.installed] if e is not None and e.available() else []
         with self.prevent(Select.Changed):
-            sel.set_options([(v.label, v.id or "-") for v in voices])
+            sel.set_options([(v.with_licence(), v.id or "-") for v in voices])
             if voices:
                 want = cfg.voice_for(e.id) or e.default_voice()
                 ids = [v.id or "-" for v in voices]
@@ -364,6 +373,7 @@ class SettingsPane(LazyPage, VerticalScroll):
         self.query_one("#tts-get-row").display = not system.PROGRAM     # saintd.exe cannot take in Piper
         self.query_one("#tts-download", Button).display = piper.available()
         self.query_one("#tts-get", Select).display = piper.available()
+        self.query_one("#tts-licences", Static).display = piper.available() and not system.PROGRAM
 
     def fill_downloads(self) -> None:
         piper = tts.ENGINES["piper"]
@@ -376,7 +386,7 @@ class SettingsPane(LazyPage, VerticalScroll):
             opts = []
             for v in voices:
                 size = sum(sz for _, sz, _ in tts.piper_files(v.id, catalog)) or v.size
-                opts.append((f"{v.label}  ({size / 1e6:.0f} MB)", v.id))
+                opts.append((f"{v.with_licence()}  ({size / 1e6:.0f} MB)", v.id))
             _set_options(sel, opts, sel.selection)      # a scan finishing must not undo the user's pick
 
     def listen(self) -> bool:

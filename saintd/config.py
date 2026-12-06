@@ -85,12 +85,12 @@ DEFAULTS: dict[str, Any] = {
     "use_wikidata_saints": True,    # Orthodox saints with a feast day that only Wikidata lists
     "auto_enrich": True,            # keep enriching the directory in the background
     "translate_articles": True,     # translate non-English Wikipedia articles when needed
-    "use_mystagogy": True,          # English lives from the Mystagogy Resource Center
-    "use_azbyka_lives": True,       # Russian lives from Azbuka Very saint pages, translated
+    "use_mystagogy": True,          # the opening of a Mystagogy Resource Center post, and a link to it
     "use_ispovednik_texts": True,   # hymns, lives and icons from the Ispovednik API when others have none
     "use_htc": True,                # Holy Trinity calendar: English lives, troparia and kontakia
     "use_orthodoxwiki": True,       # OrthodoxWiki articles when Wikipedia has none
     "show_icons": True,             # download and show icons of the saints
+    "w3m": True,                    # open web pages in w3m in the terminal when it can show them
     "graphics": "auto",             # auto | kitty | iterm | sixel | blocks | off
     "translator": "mymemory",       # mymemory | lingva | libretranslate | ollama | off
     "mymemory_email": "",

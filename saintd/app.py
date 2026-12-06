@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -15,7 +16,7 @@ from textual.css.query import NoMatches
 from textual.containers import Horizontal
 from textual.widgets import ContentSwitcher
 
-from . import APP_NAME, graphics, term, tts
+from . import APP_NAME, browse, graphics, term, tts
 from .core import Context
 from .net import Cancelled
 from .sync import BUILD_VERSION, PARTIAL_BUILD, Report, church_date_today
@@ -24,7 +25,7 @@ from .ui.chrome import TABS, ReaderBar, StatusBar, TabRail, TitleBar
 from .ui.common import OpenSaint, SyncEvent, glyphs, keys
 from .ui.focus import FocusPane
 from .ui.home import HomePane
-from .ui.modals import AskContact, ConfirmWipe, HelpScreen, IconView, ReadingsScreen, VoicePicker
+from .ui.modals import AskContact, ConfirmWipe, HelpScreen, IconView, ReadingsScreen, VoicePicker, WebPages
 from .ui.search import SearchPane
 from .ui.settings import SettingsPane
 
@@ -34,7 +35,7 @@ def tab_hint(tab: str, g: dict) -> str:
         "home": f"[ ] day  T today  S Scripture  P listen  N random  F save {g['saved']}",
         "search": f"/ search box  {g['down']} results, then: {g['enter']} open  P listen  F save {g['saved']}  "
                   f"^R clear",
-        "focus": "[ ] prev/next  B back  P listen  V icon  F save  I header  R refresh  T contents  O browser",
+        "focus": "[ ] prev/next  B back  P listen  V icon  F save  I header  R refresh  T contents  O web pages",
         "settings": "Tab / Shift+Tab next / previous setting  Esc tab column",
     }.get(tab, "")
 
@@ -301,14 +302,14 @@ class SaintDirectoryApp(App):
 
     def _main_screen_free(self, close: bool = True) -> bool:
         """For keys that act on the main window while a dialog is open: the windows
-        that only show something (Help, the readings, the icon view) are closed, all
-        of them when Help stands on another, or left open with close=False (the
-        reading keys); a question (contact, delete) must be answered first."""
+        that only show something (Help, the readings, the icon view, the web pages) are
+        closed, all of them when Help stands on another, or left open with close=False
+        (the reading keys); a question (contact, delete) must be answered first."""
         for _ in range(len(self.screen_stack)):
             scr = self.screen
             if scr is self.w_screen:
                 return True
-            if not isinstance(scr, (HelpScreen, ReadingsScreen, IconView)):
+            if not isinstance(scr, (HelpScreen, ReadingsScreen, IconView, WebPages)):
                 return False
             if not close:
                 return True
@@ -778,6 +779,74 @@ class SaintDirectoryApp(App):
         self.reader.set_rate(new)
         self.notify(f"Reading speed {new:g}×" + ("" if self.reader.active else " (for the next reading)"), timeout=2)
         self.on_reader_event("state")
+
+    # ------------------------------------------------------------ web pages
+    def page_opener(self) -> str:
+        """'w3m' when web pages open in w3m here in the terminal (those that can be read without
+        JavaScript), else 'browser'."""
+        driver = getattr(self, "_driver", None)
+        if (self.ctx.cfg["w3m"] and browse.w3m() and not term.in_window() and driver is not None
+                and driver.can_suspend):
+            return "w3m"
+        return "browser"
+
+    def open_page(self, url: str) -> None:
+        """Open a web page: in w3m, here in the terminal, when it can show the page (and
+        Settings allows), else in the web browser. What happened shows in a notice."""
+        if not (url or "").startswith(("http://", "https://")):
+            return
+        driver = getattr(self, "_driver", None)
+        if not self.ctx.cfg["w3m"]:
+            self._to_browser(url, "")
+        elif term.in_window() or driver is None or not driver.can_suspend:
+            self._to_browser(url, " (w3m needs a terminal)")
+        elif not browse.w3m():
+            self._to_browser(url, " (w3m is not installed)")
+        else:
+            self.notify(f"Opening {browse.short(url)}…", timeout=3)
+            self._probe_page(url)
+
+    @work(thread=True, exclusive=True, group="open-page", exit_on_error=False)
+    def _probe_page(self, url: str) -> None:
+        """Can w3m show the page? Its text is looked at once and not kept."""
+        try:
+            why = " (it needs JavaScript)" if browse.script_heavy(
+                self.ctx.http_fg.get_text(url, timeout=15, retries=1)) else ""
+        except Cancelled:
+            return
+        except Exception:
+            why = " (the page did not answer saintd)"
+        self.call_from_thread(self._show_page, url, why)
+
+    def _show_page(self, url: str, why: str) -> None:
+        if why:
+            self._to_browser(url, why)
+            return
+        from textual.app import SuspendNotSupported
+        try:
+            with self.suspend():                       # q leaves w3m at once (it asks first by default)
+                subprocess.run([browse.w3m() or "w3m", "-o", "confirm_qq=false", url])
+        except SuspendNotSupported:
+            self._to_browser(url, " (w3m needs a terminal)")
+            return
+        except OSError as e:
+            self._to_browser(url, f" (w3m did not start: {e.strerror or e})")
+            return
+        self.notify(f"Back from w3m: {browse.short(url)}", timeout=3)
+
+    def _to_browser(self, url: str, why: str) -> None:
+        if browse.browser_in_terminal():               # lynx, links… must have the terminal to themselves
+            try:
+                with self.suspend():
+                    ok = browse.open_in_browser(url)
+            except Exception:
+                ok = False
+        else:
+            ok = browse.open_in_browser(url)
+        if ok:
+            self.notify(f"Opened in your web browser{why}: {browse.short(url)}", timeout=6)
+        else:
+            self.notify(f"No web browser opened the page. Its address: {url}", severity="warning", timeout=12)
 
     async def action_quit(self) -> None:
         self.reader.shutdown()
