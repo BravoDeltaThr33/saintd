@@ -34,6 +34,7 @@ icon. Settings shows every source's terms (Data sources & API information) and s
 
 - The double-headed eagle is the one on the flag of the Church of Greece, as drawn by F l a n k e r on Wikimedia
   Commons ("Flag of the Greek Orthodox Church"), in the public domain.
+- The gilded kiot around the icons was made for saintd with Google Gemini.
 - The three-bar cross, the icon blank and the pictures made of coloured blocks are drawn by saintd itself.
 
 **Reading aloud and translation**

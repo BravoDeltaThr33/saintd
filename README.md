@@ -22,6 +22,11 @@ F1 Home  F2 Search  F3 Focus  F4 Settings  P listen  ? Help  / search box  Esc t
 | **The icon view (V)** | **Settings** |
 | ![Icon view](docs/iconview.png) | ![Settings](docs/settings.png) |
 
+## What's new in 2.8.3
+
+- **The gilded kiot** around the icons is credited in the Help and in [Credits](#credits): it was made for saintd
+  with Google Gemini.
+
 ## What's new in 2.8.2
 
 - **Credits.** The Help (**?**) now ends with the credits, and this README has them too: every source, the eagle,
@@ -31,22 +36,10 @@ F1 Home  F2 Search  F3 Focus  F4 Settings  P listen  ? Help  / search box  Esc t
   readings used to close saintd.
 - The readings are credited to the King James Version and the other public-domain translations Orthocal uses.
 
-## What's new in 2.8.1
-
-Every key, button and setting was checked against the Help, the status bar and this README. Fixed:
-
-- **P and the other reading keys, / and ?** work in the Help, the Scripture readings and the icon view, which stay
-  open while you listen.
-- **The Saint of the Day's buttons** are always in view (120×30 hid them; small terminals cut one off).
-- **The status bar** shows whole keys and always leaves room for the build's progress.
-- **Home's day details** keep the readings and "S opens them" in view on busy days and name the fast season once;
-  the great feasts of the Lord and of the Theotokos carry the ⊕ sign.
-- **Settings** remembers the iTerm2 pictures choice, and **Sources** says when a switch takes effect (what a source
-  has added stays until `saintd --rebuild`).
-
-Earlier: **2.8** the Ispovednik calendar, and clearer English names from the Russian calendars; **2.7** the best
-pictures in every terminal, and truer colours; **2.6** saintd.exe and `saintd --window`; **2.5** macOS and Windows;
-**2.4** more saints, from Wikidata; **2.3** the eagle of the Church of Greece and the gilded kiot.
+Earlier: **2.8.1** every key, button and setting checked against the Help, the status bar and this README;
+**2.8** the Ispovednik calendar, and clearer English names from the Russian calendars; **2.7** the best pictures in
+every terminal, and truer colours; **2.6** saintd.exe and `saintd --window`; **2.5** macOS and Windows; **2.4** more
+saints, from Wikidata; **2.3** the eagle of the Church of Greece and the gilded kiot.
 
 ## Install
 
@@ -354,6 +347,7 @@ saintd is built from the work of many others. The Help (**?**) holds the same cr
 - **The double-headed eagle** is the one on the flag of the Church of Greece, as [drawn by F l a n k e r on Wikimedia
   Commons](https://commons.wikimedia.org/wiki/File:Flag_of_the_Greek_Orthodox_Church.svg), in the public domain. The
   three-bar cross, the icon blank and the colour-block pictures are drawn by saintd's own code.
+- **The gilded kiot** around the icons was made for saintd with [Google Gemini](https://gemini.google.com/).
 - **The screenshots** in `docs/` show lives, hymns and icons from Orthocal, the Holy Trinity Orthodox Calendar,
   OrthodoxWiki and Azbuka Very, © their owners.
 - **Reading aloud:** [Piper](https://github.com/OHF-Voice/piper1-gpl) (the Home Assistant authors, GPL-3.0) with
