@@ -1,9 +1,9 @@
 """Pictures for terminals that show true images (Kitty, Ghostty, Sixel
 terminals): saint icons set in a gilded kiot (the arched case an icon stands
-in, from a photograph in assets/), a painted "icon blank" (gold leaf, halo and
-initial) for saints without a picture, and a gilded Orthodox cross set between
-two rules as a headpiece (the double-headed eagle of the tab column is in
-eagle.py).
+in, from a picture in assets/ made with Google Gemini), a painted "icon
+blank" (gold leaf, halo and initial) for saints without a picture, and a
+gilded Orthodox cross set between two rules as a headpiece (the double-headed
+eagle of the tab column is in eagle.py).
 
 What is painted is drawn at a few times the size and scaled down, which gives
 smooth edges; every picture is kept so it is made once."""
@@ -138,13 +138,14 @@ def _ss(w: int, h: int) -> int:
 
 # ---------------------------------------------------------------- the kiot
 #
-# The frame is a photograph of a gilded kiot (the case an icon stands in): a round
-# arch over straight sides, rows of beads and a running vine in relief, the
-# three-bar cross under the arch, the head of the opening cut in two arches that
-# meet in a point under the cross, a ruby at the top and silver rosettes. It is
-# used as it is (assets/kiot.png, with the opening's shape in assets/kiot-opening.png);
-# for an icon of another shape only the straight part of the sides is drawn out or
-# pressed in, so the arch, the cross and the corners are never distorted.
+# The frame is a picture of a gilded kiot (the case an icon stands in), made with
+# Google Gemini: a round arch over straight sides, rows of beads and a running
+# vine in relief, the three-bar cross under the arch, the head of the opening cut
+# in two arches that meet in a point under the cross, a ruby at the top and silver
+# rosettes. It is used as it is (assets/kiot.png, with the opening's shape in
+# assets/kiot-opening.png); for an icon of another shape only the straight part of
+# the sides is drawn out or pressed in, so the arch, the cross and the corners are
+# never distorted.
 
 ASSETS = Path(__file__).with_name("assets")
 OPENING = (109, 273, 700, 1052)     # in the frame's picture: the opening's left, top (its crowns), right, foot
