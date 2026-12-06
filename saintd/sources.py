@@ -19,8 +19,10 @@ SOURCES = [
         "url": "https://orthocal.info/api/",
         "lang": "English",
         "key": "None",
-        "provides": "Calendar of saints (OCA/Slavic + Greek), lives of the saints, fasting",
-        "terms": "Free public API (please stay under 5 req/s)",
+        "provides": "Calendar of saints (OCA/Slavic + Greek), lives of the saints, fasting, Scripture readings "
+                    "(the King James Version and other public-domain translations)",
+        "terms": "Free public API (please stay under 5 req/s); its lives are used by permission of John Brady "
+                 "(Abba Moses)",
         "probe": "https://orthocal.info/api/gregorian/",
     },
     {
@@ -55,7 +57,8 @@ SOURCES = [
         "lang": "English",
         "key": "None",
         "provides": "Lives and Synaxarion entries for thousands of saints, especially Greek saints and New "
-                    "Martyrs, found through the blog's public search feed when the calendars give no Life",
+                    "Martyrs, found through the blog's public search feed when the calendars give no Life, and "
+                    "the post's icon",
         "terms": "Public Blogger feed; text © John Sanidopoulos, credited and linked on every page that uses it",
         "probe": "https://www.johnsanidopoulos.com/feeds/posts/summary?alt=json&max-results=1",
     },
@@ -91,18 +94,20 @@ SOURCES = [
         "key": "None",
         "provides": "Articles on about 5,000 Orthodox subjects, used for the History section when Wikipedia has "
                     "none, and icons",
-        "terms": "GFDL / CC BY-SA 2.5 \u2014 credited and linked on each page that uses it",
+        "terms": "GFDL / CC BY-SA 2.5 (pictures as given for each file) \u2014 credited and linked on each "
+                 "page that uses it",
         "probe": "https://orthodoxwiki.org/api.php?action=query&meta=siteinfo&format=json",
     },
     {
         "id": "commons",
         "name": "Icons",
         "url": "https://upload.wikimedia.org/ \u00b7 azbyka.ru \u00b7 commons.orthodoxwiki.org \u00b7 "
-               "api.ispovednik.org",
+               "api.ispovednik.org \u00b7 blogger.googleusercontent.com (Mystagogy)",
         "lang": "Images",
         "key": "None",
         "provides": "Icons of the saints: the Wikidata image on Wikimedia Commons, else the saint's icon on "
-                    "OrthodoxWiki, Azbuka Very or Ispovednik; downloaded once, kept in ~/.cache/saintd/icons",
+                    "OrthodoxWiki, Azbuka Very, Ispovednik or the Mystagogy post; downloaded once, kept in "
+                    "~/.cache/saintd/icons",
         "terms": "Each icon's source is credited on the saint's Focus page",
         "probe": "",
     },

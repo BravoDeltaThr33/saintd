@@ -363,6 +363,205 @@ jobs:
               VarFileInfo([VarStruct('Translation', [1033, 1200])])])
           """, encoding="utf-8")
           EOF
+          # THIRD-PARTY-NOTICES.txt: every licence and notice the program carries, in one file that goes into
+          # the program and beside it on the release page
+          python -I - <<'EOF'
+          import importlib.metadata as md
+          import platform
+          import re
+          import sys
+          import sysconfig
+          import textwrap
+          import time
+          import urllib.request
+          from pathlib import Path
+
+          from packaging.requirements import Requirement
+          from packaging.utils import canonicalize_name
+          from PIL import features
+
+          import saintd
+          from saintd.credits import CREDITS
+
+          RULE = "=" * 78
+
+
+          def heading(title):
+              return f"\n\n{RULE}\n{title}\n{RULE}\n\n"
+
+
+          def clean(text):
+              return text.replace("\r\n", "\n").replace("\r", "\n").strip("\n") + "\n"
+
+
+          def licence_files(dist):
+              """(name, text) of each licence file a package keeps with its metadata."""
+              found = []
+              for f in dist.files or []:
+                  if not f.parts[0].endswith(".dist-info"):
+                      continue
+                  if "licenses" in f.parts[1:-1] or re.search(r"LICEN[CS]E|COPYING|NOTICE", f.name, re.I):
+                      path = Path(dist.locate_file(f))
+                      if path.is_file():
+                          found.append(("/".join(f.parts[1:]), path.read_text(encoding="utf-8", errors="replace")))
+              return sorted(found)
+
+
+          def licence_name(meta):
+              if meta.get("License-Expression"):
+                  return meta["License-Expression"]
+              named = [c.split(" :: ")[-1] for c in meta.get_all("Classifier") or [] if c.startswith("License :: ")]
+              if named:
+                  return ", ".join(named)
+              short = (meta.get("License") or "").strip()
+              return short if short and "\n" not in short and len(short) < 80 else "as in the licence below"
+
+
+          def source_url(meta):
+              urls = {}
+              for entry in meta.get_all("Project-URL") or []:
+                  label, _, url = entry.partition(",")
+                  urls.setdefault(re.sub(r"[^a-z]", "", label.lower()), url.strip())
+              for label in ("source", "sourcecode", "repository", "github", "code", "homepage", "home"):
+                  if urls.get(label):
+                      return urls[label]
+              return (meta.get("Home-page") or "").strip() or next(iter(urls.values()), "")
+
+
+          def requirement_closure(root):
+              """Every installed package the root package needs, extras included, as Python resolves it here."""
+              seen, todo = {}, [(root, frozenset())]
+              while todo:
+                  name, extras = todo.pop()
+                  key = canonicalize_name(name)
+                  if key in seen and extras <= seen[key][1]:
+                      continue
+                  try:
+                      dist = md.distribution(name)
+                  except md.PackageNotFoundError:
+                      print(f"not installed, so not in the program: {name}")
+                      continue
+                  extras = extras | (seen[key][1] if key in seen else frozenset())
+                  seen[key] = (dist, extras)
+                  for line in dist.requires or []:
+                      req = Requirement(line)
+                      if req.marker and not any(req.marker.evaluate({"extra": e}) for e in (*extras, "")):
+                          continue
+                      todo.append((req.name, frozenset(req.extras)))
+              return [dist for _, (dist, _) in sorted(seen.items())]
+
+
+          def python_licence():
+              for folder in (Path(sys.base_prefix), Path(sysconfig.get_paths()["stdlib"])):
+                  if (folder / "LICENSE.txt").is_file():
+                      return (folder / "LICENSE.txt").read_text(encoding="utf-8", errors="replace")
+              raise SystemExit("Python's LICENSE.txt was not found")
+
+
+          def incorporated_software():
+              """The licences of the software CPython builds in (expat, libmpdec, zlib ...), from its documentation."""
+              version = platform.python_version()
+              urls = [f"https://raw.githubusercontent.com/python/cpython/v{version}/Doc/license.rst",
+                      f"https://raw.githubusercontent.com/python/cpython/{'.'.join(version.split('.')[:2])}/Doc/license.rst"]
+              error = None
+              for attempt in range(4):
+                  for url in urls:
+                      try:
+                          with urllib.request.urlopen(url, timeout=30) as reply:
+                              text = reply.read().decode("utf-8")
+                          start = text.index("Licenses and Acknowledgements for Incorporated Software")
+                          return url, text[start:]
+                      except Exception as e:
+                          error = e
+                  time.sleep(10 * (attempt + 1))
+              raise SystemExit(f"CPython's Doc/license.rst could not be read: {error}")
+
+
+          def plain(markdown):
+              """The credits as plain text, without Markdown marks, in this file's words."""
+              text = re.sub(r"\*\*(.+?)\*\*", r"\1", markdown)
+              text = re.sub(r"are\s+in\s+THIRD-PARTY-NOTICES\.txt,\s+inside\s+the\s+program\s+"
+                            r"and\s+beside\s+it\s+on\s+each\s+release\.", "follow below.", text)
+              return re.sub(r"^## .*\n+", "", text)
+
+
+          own = md.distribution("saint-directory")
+          packages = [d for d in requirement_closure("saint-directory") if canonicalize_name(d.metadata["Name"]) != "saint-directory"]
+          builders = [md.distribution(n) for n in ("pyinstaller", "pyinstaller-hooks-contrib")]
+          python_version = platform.python_version()
+          cpython_url, cpython_text = incorporated_software()
+
+          out = [f"Saint Directory {saintd.__version__} for Windows (saintd.exe): third-party notices\n{RULE}\n\n",
+                 "saintd.exe is Saint Directory, free software under the MIT licence, made into one Windows program\n"
+                 f"together with what it runs on: Python {python_version} with the Python packages listed below, the\n"
+                 "DejaVu fonts and PyInstaller's boot loader. This file gives their copyright notices and licences.\n\n",
+                 "This software is based in part on the work of the FreeType Team. Portions of this software are\n"
+                 f"copyright (c) The FreeType Project (www.freetype.org), FreeType {features.version('freetype2')}.\n"
+                 "All rights reserved.\n\n",
+                 "This software is based in part on the work of the Independent JPEG Group\n"
+                 f"(libjpeg-turbo {features.version('libjpeg_turbo')}, in Pillow).\n\n",
+                 "Contents\n"
+                 "  1. Saint Directory: licence and credits\n"
+                 f"  2. Python {python_version}\n"
+                 "  3. Software that Python incorporates\n"
+                 + textwrap.fill(f"4. Python packages ({len(packages)}): " + ", ".join(d.metadata["Name"] for d in packages),
+                                 98, initial_indent="  ", subsequent_indent="     ", break_on_hyphens=False) + "\n"
+                 "  5. The DejaVu fonts\n"
+                 "  6. PyInstaller\n"]
+
+          out.append(heading(f"1. Saint Directory {saintd.__version__}"))
+          for name, text in licence_files(own):
+              out.append(clean(text))
+          out.append("\n" + clean(plain(CREDITS)))
+
+          out.append(heading(f"2. Python {python_version} (Python Software Foundation)"))
+          out.append("Source: https://www.python.org/downloads/source/\n\n")
+          out.append(clean(python_licence()))
+
+          out.append(heading("3. Software that Python incorporates"))
+          out.append(f"From Python's documentation, Doc/license.rst of Python {python_version}:\n{cpython_url}\n\n")
+          out.append(clean(cpython_text))
+
+          out.append(heading(f"4. Python packages ({len(packages)})"))
+          for dist in packages:
+              meta = dist.metadata
+              out.append(f"\n--- {meta['Name']} {meta['Version']} " + "-" * max(4, 70 - len(meta['Name'] + meta['Version'])) + "\n")
+              out.append(f"Licence: {licence_name(meta)}\n")
+              if source_url(meta):
+                  out.append(f"Source: {source_url(meta)}\n")
+              files = licence_files(dist)
+              if not files:
+                  print(f"::warning::{meta['Name']} keeps no licence file with its metadata")
+                  out.append("This package keeps no licence file with it: see its source for the licence.\n")
+              for name, text in files:
+                  out.append(f"\n[{name}]\n\n{clean(text)}")
+
+          out.append(heading("5. The DejaVu fonts 2.37 (the program's window draws its text with them)"))
+          out.append("Source: https://github.com/dejavu-fonts/dejavu-fonts\n\n")
+          out.append(clean(Path("fonts/DejaVu-LICENSE.txt").read_text(encoding="utf-8", errors="replace")))
+
+          out.append(heading("6. PyInstaller (its boot loader starts the program)"))
+          for dist in builders:
+              meta = dist.metadata
+              out.append(f"\n--- {meta['Name']} {meta['Version']} ---\nLicence: {licence_name(meta)}\n")
+              if source_url(meta):
+                  out.append(f"Source: {source_url(meta)}\n")
+              for name, text in licence_files(dist):
+                  out.append(f"\n[{name}]\n\n{clean(text)}")
+
+          notices = "".join(out)
+          must = ["Copyright (c) 2026 BravoDeltaThr33", "PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2",
+                  "Licenses and Acknowledgements for Incorporated Software", "expat", "libmpdec", "zlib",
+                  "FreeType Team", "Independent JPEG Group", "Bitstream", "Bootloader Exception", "Mozilla Public License",
+                  "--- textual ", "--- rich ", "--- httpx ", "--- pillow ", "--- certifi ", "Orthocal", "Wikimedia Commons"]
+          if sys.platform == "win32":
+              must += ["Microsoft Distributable Code", "Tcl", "OpenSSL"]
+          missing = [m for m in must if m.lower() not in notices.lower()]
+          assert not missing, f"THIRD-PARTY-NOTICES.txt lacks {missing}"
+          Path("licenses/THIRD-PARTY-NOTICES.txt").write_text(notices, encoding="utf-8", newline="\r\n")
+          print(f"THIRD-PARTY-NOTICES.txt: {len(notices.splitlines())} lines, {len(packages)} packages:",
+                ", ".join(f"{d.metadata['Name']} {d.version}" for d in packages))
+          EOF
           printf 'from saintd.window import exe_main\nraise SystemExit(exe_main())\n' > saintd-exe.py
           python -m PyInstaller --noconfirm --clean --log-level WARN --onefile --windowed --name saintd \
             --icon saintd.ico --version-file version.txt --add-data "fonts;fonts" --add-data "licenses;licenses" \
@@ -371,6 +570,9 @@ jobs:
             saintd-exe.py
           ls -l dist/saintd.exe
           (cd dist && sha256sum saintd.exe > saintd.exe.sha256 && cat saintd.exe.sha256)
+          # the notices are inside the program, and go beside it on the release page
+          python -m PyInstaller.utils.cliutils.archive_viewer -l -b dist/saintd.exe | grep -E 'licenses.THIRD-PARTY-NOTICES\.txt'
+          cp licenses/THIRD-PARTY-NOTICES.txt dist/
 
       - name: Start saintd.exe and take its picture
         run: |
@@ -422,6 +624,7 @@ jobs:
             ${{ runner.temp }}/exe/dist/saintd.exe
             ${{ runner.temp }}/exe/dist/saintd.exe.sha256
             ${{ runner.temp }}/exe/dist/saintd-exe.png
+            ${{ runner.temp }}/exe/dist/THIRD-PARTY-NOTICES.txt
           if-no-files-found: error
 
   exe-release:
@@ -438,4 +641,4 @@ jobs:
       - name: Upload to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" saintd.exe saintd.exe.sha256 --clobber --repo "${{ github.repository }}"
+        run: gh release upload "${{ github.event.release.tag_name }}" saintd.exe saintd.exe.sha256 THIRD-PARTY-NOTICES.txt --clobber --repo "${{ github.repository }}"

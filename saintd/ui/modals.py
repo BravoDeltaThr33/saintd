@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import datetime as dt
+import webbrowser
 
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Button, Input, MarkdownViewer, Static
+from textual.widgets import Button, Input, Markdown, MarkdownViewer, Static
 
 from .. import system, term
+from ..credits import CREDITS
 from .common import MONTHS, WEEKDAYS, glyphs, keys
 
 HELP = """\
-# Saint Directory — keys and words
+# Saint Directory — keys, words and credits
 
 ## Everywhere
 
@@ -148,7 +150,7 @@ Closing the window quits saintd, as **Ctrl+Q** does. Its size, place and text si
 
 def help_text(g: dict) -> str:
     """The help, drawn with the symbols in use (Unicode or Plain ASCII), with the window's
-    own keys when saintd runs in its window."""
+    own keys when saintd runs in its window, and the credits at the end."""
     keys_ = ("arrows", "updown", "right", "saved", "prev", "next", "rank6", "rank5", "rank4", "rank3", "rank2", "fast")
     if system.PROGRAM:                      # saintd.exe: Piper cannot be added to it
         engines = ("the voices of Windows or eSpeak NG (Piper's natural voices need saintd installed with "
@@ -160,7 +162,7 @@ def help_text(g: dict) -> str:
     text = HELP.format(engines=engines, **{k: g[k] for k in keys_})
     if term.in_window():
         text = text.replace("## Words you will meet", WINDOW_HELP + "## Words you will meet", 1)
-    return text
+    return text + "\n" + CREDITS
 
 
 # The keys that work everywhere, for the windows that only show something (Help, the
@@ -177,13 +179,31 @@ VIEW_KEYS = [
 ]
 
 
+class DialogViewer(MarkdownViewer):
+    """The viewer of the Help and the readings: a link opens in the web browser. A plain
+    MarkdownViewer would also try to open it as a file of its own, and the missing file
+    stopped saintd (a click on orthocal.info under the readings did)."""
+
+    def __init__(self, markdown: str, *, id: str) -> None:
+        super().__init__(markdown, id=id, show_table_of_contents=False, open_links=False)
+
+    async def _on_markdown_link_clicked(self, message: Markdown.LinkClicked) -> None:
+        message.prevent_default()           # skip MarkdownViewer.go()
+        message.stop()
+        if message.href.startswith(("http://", "https://")):
+            try:
+                webbrowser.open(message.href)
+            except Exception:
+                pass
+
+
 class HelpScreen(ModalScreen):
     BINDINGS = [Binding("escape", "dismiss", show=False), Binding("question_mark", "dismiss", show=False),
                 Binding(keys("q"), "dismiss", show=False), Binding("f1", "dismiss", show=False), *VIEW_KEYS]
 
     def compose(self) -> ComposeResult:
         with Vertical(id="help-box"):
-            yield MarkdownViewer(help_text(glyphs(self.app)), id="help-text", show_table_of_contents=False)
+            yield DialogViewer(help_text(glyphs(self.app)), id="help-text")
             yield Static("Esc, ? or Q closes this window", classes="hint", id="help-close")
 
     def on_mount(self) -> None:
@@ -205,7 +225,7 @@ class ReadingsScreen(ModalScreen):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="readings-box"):
-            yield MarkdownViewer(self._markdown(), id="readings-text", show_table_of_contents=False)
+            yield DialogViewer(self._markdown(), id="readings-text")
             g = glyphs(self.app)
             yield Static(f"Esc, S or Q closes this window {g['sep']} {g['updown']} PgUp PgDn scroll",
                          classes="hint", id="readings-close")
@@ -244,7 +264,7 @@ class ReadingsScreen(ModalScreen):
             out.append("")
         out.append("---")
         out.append("*Readings as appointed in the Orthodox Church in America's calendar, from orthocal.info "
-                   "(King James Version).*")
+                   "(the King James Version and other public-domain translations).*")
         return "\n".join(out)
 
     def action_dismiss(self, result=None) -> None:
