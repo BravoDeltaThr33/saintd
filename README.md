@@ -22,6 +22,15 @@ F1 Home  F2 Search  F3 Focus  F4 Settings  P listen  ? Help  / search box  Esc t
 | **The icon view (V)** | **Settings** |
 | ![Icon view](docs/iconview.png) | ![Settings](docs/settings.png) |
 
+## What's new in 2.8.2
+
+- **Credits.** The Help (**?**) now ends with the credits, and this README has them too: every source, the eagle,
+  the voices and translators, and the software and fonts inside saintd.exe, whose full licence texts now come with
+  the program and with each release (`THIRD-PARTY-NOTICES.txt`).
+- **A link in the Help or the Scripture readings** opens in your web browser. A click on orthocal.info under the
+  readings used to close saintd.
+- The readings are credited to the King James Version and the other public-domain translations Orthocal uses.
+
 ## What's new in 2.8.1
 
 Every key, button and setting was checked against the Help, the status bar and this README. Fixed:
@@ -35,17 +44,9 @@ Every key, button and setting was checked against the Help, the status bar and t
 - **Settings** remembers the iTerm2 pictures choice, and **Sources** says when a switch takes effect (what a source
   has added stays until `saintd --rebuild`).
 
-## What's new in 2.8
-
-- **A new source, the Ispovednik Orthodox Calendar** (Russian, Old Calendar): more saints of the Russian calendar, and
-  for the saints you open, troparia, kontakia, a Life and an icon when no other source has them. Its Russian lives go
-  to your translator. **Settings → Sources** can switch off its saints or its texts.
-- **Clearer English names** for saints known only from the Russian calendars: companions and disciples, sisters and
-  daughters, deaconesses, princesses and abbesses, and the finding of relics now read as they should.
-
-Earlier: **2.7** the best pictures in every terminal, and truer colours; **2.6** saintd.exe and `saintd --window`;
-**2.5** macOS and Windows; **2.4** more saints, from Wikidata; **2.3** the eagle of the Church of Greece and the gilded
-kiot.
+Earlier: **2.8** the Ispovednik calendar, and clearer English names from the Russian calendars; **2.7** the best
+pictures in every terminal, and truer colours; **2.6** saintd.exe and `saintd --window`; **2.5** macOS and Windows;
+**2.4** more saints, from Wikidata; **2.3** the eagle of the Church of Greece and the gilded kiot.
 
 ## Install
 
@@ -77,7 +78,8 @@ One file for Windows 10 and 11, nothing to install, saintd in a window of its ow
 
 It shares the directory and settings with an installed saintd and reads aloud with the Windows voices (Piper's natural
 voices need saintd installed as below). To update, download the new saintd.exe over the old one; to remove it, delete
-it (and [its folders](#where-saintd-keeps-its-files)). Each release gives its SHA-256 in `saintd.exe.sha256`.
+it (and [its folders](#where-saintd-keeps-its-files)). Each release gives its SHA-256 in `saintd.exe.sha256`, and the
+licences of everything inside it in `THIRD-PARTY-NOTICES.txt`.
 
 ### Windows
 
@@ -143,8 +145,8 @@ bar (**← →** move, **↓** steps in) and the status bar shows as many of the
 ## Keys
 
 Letter keys work in either case, Ctrl keys with or without Shift, and the mouse too: click tabs, buttons, days and
-saints, and scroll with the wheel. **?** shows every key in the app, with a glossary of Orthodox terms
-([screenshot](docs/help.png)).
+saints, and scroll with the wheel. **?** shows every key in the app, with a glossary of Orthodox terms and the
+credits ([screenshot](docs/help.png)).
 
 | Where | Keys |
 |---|---|
@@ -226,13 +228,13 @@ No API keys and no subscriptions. Non-English sources are translated.
 
 | Source | Used for | Terms |
 |---|---|---|
-| [Orthocal](https://orthocal.info/api/) | The calendar of saints (OCA/Slavic and Greek traditions), lives, and each day's typikon rank, tone, fast and Scripture readings (KJV) | Free public API |
+| [Orthocal](https://orthocal.info/api/) | The calendar of saints (OCA/Slavic and Greek traditions), lives, and each day's typikon rank, tone, fast and Scripture readings (KJV and other public-domain translations) | Free public API; its lives are used by permission of John Brady (Abba Moses) |
 | [Holy Trinity Orthodox Calendar](https://www.holytrinityorthodox.com/calendar/) (Holy Trinity Russian Orthodox Church, Baltimore) | Lives translated by Fr. S. Janos, troparia and kontakia, fetched only for the saint you open (through the calendar script the parish offers to other sites) and cached | © the parish and translator; credited and linked |
 | [Wikipedia's Orthodox calendar](https://en.wikipedia.org/wiki/Eastern_Orthodox_liturgical_calendar): the 366 "*Month day* (Eastern Orthodox liturgics)" pages | Most of the directory: every commemoration of the Great Synaxaristes, Russian, Georgian, Serbian and Romanian saints, pre-Schism Western saints, New Martyrs | CC BY-SA 4.0 |
 | [Azbuka Very](https://azbyka.ru/days/) (Russian) | More saints of the Russian calendar (many New Martyrs), the Life when no English one exists, icons | Public pages |
 | [Ispovednik Orthodox Calendar](https://api.ispovednik.org/docs/en/) (Russian, Old Calendar) | More saints of the Russian calendar; troparia, kontakia, a Life (English or Russian) and an icon when no other source has them, fetched only for the saint you open and cached | Free public API, no key; no licence stated, so credited and linked |
-| [Mystagogy Resource Center](https://www.johnsanidopoulos.com/) (John Sanidopoulos) | Lives the calendars lack, especially of Greek saints and New Martyrs | © its author; credited and linked |
-| [OrthodoxWiki](https://orthodoxwiki.org/) | The History when Wikipedia has no article (always listed in Sources when it has one) | GFDL / CC BY-SA 2.5 |
+| [Mystagogy Resource Center](https://www.johnsanidopoulos.com/) (John Sanidopoulos) | Lives the calendars lack, especially of Greek saints and New Martyrs, and their icons | © its author; credited and linked |
+| [OrthodoxWiki](https://orthodoxwiki.org/) | The History when Wikipedia has no article (always listed in Sources when it has one), and icons | GFDL / CC BY-SA 2.5; pictures as given for each file |
 | [Wikidata](https://www.wikidata.org/) | Gender, dates, birthplace and country, English names, the saint's picture, Wikipedia links; Orthodox saints with a feast day that no calendar lists | CC0 |
 | [Wikipedia](https://www.wikipedia.org/) (English, others translated) | The History | CC BY-SA 4.0 |
 | [Wikimedia Commons](https://commons.wikimedia.org/) | Icons (the saint's Wikidata picture) | As given for each file |
@@ -337,8 +339,39 @@ The code is in `saintd/`: the sources and the build (`sources.py`, `sync.py`, `w
 `themes.py`), pictures (`term.py`, `graphics.py`, `mosaic.py`, `palette.py`, `art.py`, `eagle.py`, `assets/`), reading
 aloud (`tts.py`, `piper_worker.py`, `narration.py`), what differs between Linux, macOS and Windows (`system.py`), and
 saintd's own window (`window/`: a Textual driver feeding a small terminal, painted with Pillow into a tkinter window).
-The GitHub Actions check builds `saintd.exe` with PyInstaller on Windows, starts it, checks its window's picture, and
-attaches it to each published release.
+The GitHub Actions check builds `saintd.exe` with PyInstaller on Windows, with `THIRD-PARTY-NOTICES.txt` gathered from
+the licences of everything it holds, starts it, checks its window's picture, and attaches both to each published
+release.
+
+## Credits
+
+saintd is built from the work of many others. The Help (**?**) holds the same credits.
+
+- **Saints, calendars, lives, hymns and icons:** the sources in [Where the information comes
+  from](#where-the-information-comes-from), under their own terms. Each saint's page in Focus lists the sources of
+  what it shows, with their licences and links, and names the source of its icon; **Settings** shows every source's
+  terms.
+- **The double-headed eagle** is the one on the flag of the Church of Greece, as [drawn by F l a n k e r on Wikimedia
+  Commons](https://commons.wikimedia.org/wiki/File:Flag_of_the_Greek_Orthodox_Church.svg), in the public domain. The
+  three-bar cross, the icon blank and the colour-block pictures are drawn by saintd's own code.
+- **The screenshots** in `docs/` show lives, hymns and icons from Orthocal, the Holy Trinity Orthodox Calendar,
+  OrthodoxWiki and Azbuka Very, © their owners.
+- **Reading aloud:** [Piper](https://github.com/OHF-Voice/piper1-gpl) (the Home Assistant authors, GPL-3.0) with
+  voices from [piper-voices](https://huggingface.co/rhasspy/piper-voices), each under the licence on its model card
+  (some only for non-commercial use), or your computer's own voices: RHVoice, SVOX Pico, eSpeak NG, Speech
+  Dispatcher, Festival, macOS and Windows.
+- **Translation:** MyMemory (Translated), Lingva, LibreTranslate or Ollama, whichever you choose.
+- **Software:** [Textual](https://github.com/Textualize/textual) and [Rich](https://github.com/Textualize/rich) (Will
+  McGugan, MIT), [httpx](https://www.python-httpx.org/) (Encode, BSD-3-Clause), [Pillow](https://python-pillow.org/)
+  (Jeffrey A. Clark and contributors, after PIL by Fredrik Lundh and Secret Labs AB; MIT-CMU) and the packages they
+  use, each under its own licence.
+- **saintd.exe** also holds Python (PSF licence) with Tcl/Tk and OpenSSL, the [DejaVu
+  fonts](https://dejavu-fonts.github.io/) (© Bitstream, Inc. and the DejaVu authors, free to share under the [DejaVu
+  fonts licence](https://dejavu-fonts.github.io/License.html)) and Pillow's libraries, among them FreeType and
+  libjpeg-turbo, and is built with [PyInstaller](https://pyinstaller.org/). This software is based in part on the
+  work of the FreeType Team: portions of this software are copyright © The FreeType Project (www.freetype.org). All
+  rights reserved. This software is based in part on the work of the Independent JPEG Group. The full licence texts
+  of everything inside saintd.exe are in `THIRD-PARTY-NOTICES.txt`, inside the program and beside it on each release.
 
 ## License
 
@@ -347,9 +380,3 @@ church, parish or publisher, or by any of the sources it reads. Their texts, ico
 and are shown under each source's own terms, credited and linked (see [Where the information comes
 from](#where-the-information-comes-from)). Found a mistake in a saint's entry, or run one of the sources and want
 something changed? Please open an issue.
-
-`saintd.exe` also holds Python and the open-source packages saintd is built on (Textual, Rich, Pillow, httpx and those
-they use), each under its own licence, kept inside the program with them, and the [DejaVu
-fonts](https://dejavu-fonts.github.io/) (DejaVu Sans Mono, DejaVu Sans and DejaVu Serif, © Bitstream, Inc. and the
-DejaVu authors), which are free to share under the [DejaVu fonts
-licence](https://dejavu-fonts.github.io/License.html).
