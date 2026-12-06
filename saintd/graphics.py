@@ -204,17 +204,19 @@ def _kitty_out(write, data: str) -> None:
 
 
 class KittyImage:
-    """Rich renderable: placeholder cells for an image held by the terminal."""
+    """Rich renderable: placeholder cells for an image held by the terminal (cols x rows of
+    them; from row0, col0 of the image's own cells, for a part of it)."""
 
-    def __init__(self, image_id: int, cols: int, rows: int) -> None:
-        self.image_id, self.cols, self.rows = image_id, cols, rows
+    def __init__(self, image_id: int, cols: int, rows: int, col0: int = 0, row0: int = 0) -> None:
+        self.image_id, self.cols, self.rows, self.col0, self.row0 = image_id, cols, rows, col0, row0
         i = image_id & 0xFFFFFF
         self.style = Style(color=f"rgb({(i >> 16) & 255},{(i >> 8) & 255},{i & 255})")
 
     def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        cols = range(self.col0, self.col0 + self.cols)
         for r in range(self.rows):
-            rd = chr(_DIACRITICS[r])
-            yield Segment("".join(_PLACEHOLDER + rd + chr(_DIACRITICS[c]) for c in range(self.cols)), self.style)
+            rd = chr(_DIACRITICS[self.row0 + r])
+            yield Segment("".join(_PLACEHOLDER + rd + chr(_DIACRITICS[c]) for c in cols), self.style)
             if r < self.rows - 1:
                 yield Segment.line()
 
@@ -243,6 +245,17 @@ def kitty_send(write, key: tuple, im, cols: int, rows: int, cell_px: tuple[int, 
     _kitty_out(write, "".join(out))
     _sent[key] = image_id
     return image_id
+
+
+def kitty_forget(write, keys) -> None:
+    """The terminal can let go of these pictures (sent with kitty_send under these keys)."""
+    for key in keys:
+        image_id = _sent.pop(key, None)
+        if image_id is not None and image_id not in _sent.values():
+            try:
+                _kitty_out(write, _tgp(a="d", d="I", i=image_id, q=2))
+            except Exception:
+                pass
 
 
 def kitty_forget_all(write) -> None:

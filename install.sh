@@ -1,16 +1,22 @@
 #!/usr/bin/env bash
 # Install (or upgrade) Saint Directory (saintd) for the current user, on Linux or macOS.
 # Your directory, settings, saved saints and downloaded voices are kept.
-#   ./install.sh            installs with pipx when you have it, otherwise into a private environment
-#   ./install.sh --no-pipx  always installs into the private environment
+#   ./install.sh              installs with pipx when you have it, otherwise into a private environment,
+#                             then offers the extras saintd uses that are missing (w3m for web pages, ...)
+#   ./install.sh --no-pipx    always installs into the private environment
+#   ./install.sh --extras     installs the missing extras without asking (with sudo)
+#   ./install.sh --no-extras  leaves the extras out
 set -euo pipefail
 cd "$(dirname "$0")"
 
 USE_PIPX=1
+EXTRAS=ask
 for arg in "$@"; do
     case "$arg" in
         --no-pipx) USE_PIPX=0 ;;
-        -h|--help) sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --extras) EXTRAS=yes ;;
+        --no-extras) EXTRAS=no ;;
+        -h|--help) sed -n '2,/^set /{/^#/s/^# \{0,1\}//p;}' "$0"; exit 0 ;;
         *) echo "Unknown option: $arg (see ./install.sh --help)" >&2; exit 2 ;;
     esac
 done
@@ -49,13 +55,14 @@ trap clean_build EXIT
 
 PIPER_NOTE="Natural voices (Piper) could not be installed now; reading aloud uses your system voices.
 You can add Piper later in Settings -> Voice & Reading aloud (Install Piper)."
+PIPER_OK=1
 VENV="$HOME/.local/share/saintd-venv"
 
 if [ "$USE_PIPX" = 1 ] && command -v pipx >/dev/null 2>&1; then
     echo "Installing with pipx..."
     pipx install --force --python "$PY" .
     echo "Adding Piper for natural reading voices (about 60 MB)..."
-    pipx inject --force saint-directory piper-tts >/dev/null 2>&1 || echo "$PIPER_NOTE"
+    pipx inject --force saint-directory piper-tts >/dev/null 2>&1 || { echo "$PIPER_NOTE"; PIPER_OK=0; }
     BIN_DIR="${PIPX_BIN_DIR:-$HOME/.local/bin}"
     PATH_HINT="run  pipx ensurepath  and open a new terminal"
     # A copy installed earlier without pipx is no longer used: remove it and its link.
@@ -79,7 +86,7 @@ else
     "$VENV/bin/python" -m pip install --quiet --upgrade pip
     "$VENV/bin/python" -m pip install --quiet .
     echo "Adding Piper for natural reading voices (about 60 MB)..."
-    "$VENV/bin/python" -m pip install --quiet piper-tts >/dev/null 2>&1 || echo "$PIPER_NOTE"
+    "$VENV/bin/python" -m pip install --quiet piper-tts >/dev/null 2>&1 || { echo "$PIPER_NOTE"; PIPER_OK=0; }
     BIN_DIR="$HOME/.local/bin"
     if [ "$MACOS" = 1 ]; then
         PATH_HINT="run  echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> ~/.zshrc  and open a new terminal"
@@ -97,9 +104,103 @@ case ":$PATH:" in
        echo "Note: $BIN_DIR is not on your PATH yet. To start saintd by name, $PATH_HINT." ;;
 esac
 
-if [ "$MACOS" = 0 ] && ! command -v pw-play >/dev/null 2>&1 && ! command -v paplay >/dev/null 2>&1 &&
-    ! command -v aplay >/dev/null 2>&1; then
-    echo "Note: no audio player was found; for reading aloud run:  sudo apt install pipewire-bin"
+# ---------------------------------------------------------------- extras
+# What saintd uses besides itself, from your system's own packages, when it is missing: w3m (web
+# pages in a window inside saintd, where saintd draws their pictures) and its picture add-on (for
+# w3m on its own), an audio player for the reading voices, tkinter for saintd --window, and a
+# system voice when Piper could not be added.
+have() { command -v "$1" >/dev/null 2>&1; }
+PM=""
+if [ "$MACOS" = 1 ]; then
+    have brew && PM=brew
+else
+    for pm in apt-get dnf pacman zypper; do
+        if have "$pm"; then PM=$pm; break; fi
+    done
+fi
+pkg() {     # the package's name for this package manager: pkg <apt> <dnf> <pacman> <zypper> <brew> ("-": none)
+    if [ "$MACOS" = 1 ]; then echo "$5"; return; fi
+    case "$PM" in
+        dnf) echo "$2" ;; pacman) echo "$3" ;; zypper) echo "$4" ;;
+        *) echo "$1" ;;             # apt-get, and the names to look for elsewhere
+    esac
+}
+PKGS=""
+WHY=""
+offer() {   # offer "<what it is for>" <packages...>
+    local why="$1" list="" p
+    shift
+    for p in "$@"; do
+        if [ "$p" != "-" ] && [ -n "$p" ]; then list="$list $p"; fi
+    done
+    if [ -n "$list" ]; then
+        PKGS="$PKGS$list"
+        WHY="$WHY$(printf '  %-28s %s' "${list# }" "$why")"$'\n'
+    fi
+}
+picture_addon() {
+    local d
+    if [ "$PM" = pacman ]; then pacman -Qq imlib2 >/dev/null 2>&1; return; fi   # Arch's w3m has it, drawing with imlib2
+    for d in /usr/lib/w3m /usr/libexec/w3m /usr/lib64/w3m /usr/local/libexec/w3m /usr/local/lib/w3m; do
+        if [ -x "$d/w3mimgdisplay" ]; then return 0; fi
+    done
+    return 1
+}
+have w3m || offer "web pages in a window inside saintd" "$(pkg w3m w3m w3m w3m w3m)"
+picture_addon || offer "w3m's picture add-on (for w3m on its own)" "$(pkg w3m-img w3m-img imlib2 w3m-inline-image -)"
+if [ "$MACOS" = 0 ] && ! have pw-play && ! have paplay && ! have aplay && ! have ffplay && ! have mpv; then
+    offer "an audio player for the reading voices" "$(pkg pipewire-bin pipewire-utils pipewire pipewire-tools -)"
+fi
+if [ "$MACOS" = 0 ] && ! "$PY" -c 'import tkinter' >/dev/null 2>&1; then
+    offer "saintd --window (saintd in a window of its own)" "$(pkg python3-tk python3-tkinter tk python3-tk -)"
+fi
+if [ "$PIPER_OK" = 0 ] && ! have espeak-ng && ! have espeak && ! have RHVoice-test && ! have pico2wave; then
+    offer "a voice to read aloud with (Piper was not added)" "$(pkg espeak-ng espeak-ng espeak-ng espeak-ng espeak-ng)"
+fi
+
+if [ -n "$PKGS" ] && [ "$EXTRAS" != no ] && [ -z "$PM" ]; then
+    echo
+    if [ "$MACOS" = 1 ]; then
+        echo "saintd can also use these (with Homebrew, from brew.sh:  brew install${PKGS}):"
+    else
+        echo "saintd can also use these (install them with your package manager):"
+    fi
+    printf '%s' "$WHY"
+elif [ -n "$PKGS" ] && [ "$EXTRAS" != no ]; then
+    PKGS="${PKGS# }"
+    SUDO=""
+    if [ "$PM" != brew ] && [ "$(id -u)" != 0 ]; then SUDO="sudo "; fi
+    case "$PM" in
+        apt-get) CMD="${SUDO}apt-get install -y $PKGS" ;;
+        dnf) CMD="${SUDO}dnf install -y $PKGS" ;;
+        pacman) CMD="${SUDO}pacman -S --needed --noconfirm $PKGS" ;;
+        zypper) CMD="${SUDO}zypper --non-interactive install $PKGS" ;;
+        brew) CMD="brew install $PKGS" ;;
+    esac
+    echo
+    echo "saintd can also use these, which this computer does not have yet:"
+    printf '%s' "$WHY"
+    ANSWER=n
+    if [ "$EXTRAS" = yes ]; then
+        ANSWER=y
+    elif [ -t 0 ]; then
+        read -r -p "Install them now with  $CMD  ? [Y/n] " ANSWER || ANSWER=n
+        ANSWER="${ANSWER:-y}"
+    fi
+    case "$ANSWER" in
+        [Yy]*)
+            if [ -n "$SUDO" ] && ! have sudo; then
+                echo "sudo was not found: install them as root with  ${CMD#sudo }"
+            elif [ "$PM" = apt-get ] && ! $CMD; then
+                echo "Updating the package lists and trying again..."
+                if ${SUDO}apt-get update && $CMD; then :; else
+                    echo "They could not be installed now. saintd works without them; to add them later run:  $CMD"
+                fi
+            elif [ "$PM" != apt-get ] && ! $CMD; then
+                echo "They could not be installed now. saintd works without them; to add them later run:  $CMD"
+            fi ;;
+        *) echo "Left out. saintd works without them; to add them later run:  $CMD" ;;
+    esac
 fi
 
 echo

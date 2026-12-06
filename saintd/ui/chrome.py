@@ -317,10 +317,17 @@ class StatusBar(Horizontal):
     def on_mount(self) -> None:
         self.set_keys("")
 
+    def set_web(self, on: bool) -> None:
+        """The web window is open (on) or closed: while it is, only F1-F4, Ctrl+B, Ctrl+Q and
+        its own Esc reach saintd, and the key line says so."""
+        self._web = on
+        self.set_keys(getattr(self, "_extra", ""))
+
     def set_keys(self, extra: str) -> None:
         self._extra = extra
         width = self.app.size.width
         t = Text()
+        web = getattr(self, "_web", False)
         keys = (("F1", "Home"), ("F2", "Search"), ("F3", "Focus"), ("F4", "Settings"), ("?", "Help"),
                 ("^B", "Build"), ("Esc", "Tabs"), ("^Q", "Quit"))
         if width < 110:
@@ -328,6 +335,11 @@ class StatusBar(Horizontal):
         strip = _strip(self.app)
         if strip:                       # the tab strip shows F1-F4: room for the page's own keys
             keys = (("?", "Help"), ("^B", "Build"), ("Esc", "Tabs"), ("^Q", "Quit"))
+        if web:                         # the web window's other keys go to w3m (its own line shows them)
+            keys = tuple(("Esc", "Close") if k == "Esc" else (k, v) for k, v in keys if k != "?")
+            if width < 110 and not strip:
+                keys = keys[:4] + (("Esc", "Close"),) + keys[4:]
+            extra = ""
         for k, v in keys:
             t.append(f" {k} ", style="reverse bold")
             t.append(f" {v} ")

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
 import threading
 import time
 from pathlib import Path
@@ -16,7 +15,7 @@ from textual.css.query import NoMatches
 from textual.containers import Horizontal
 from textual.widgets import ContentSwitcher
 
-from . import APP_NAME, browse, graphics, term, tts
+from . import APP_NAME, browse, graphics, term, tts, webterm
 from .core import Context
 from .net import Cancelled
 from .sync import BUILD_VERSION, PARTIAL_BUILD, Report, church_date_today
@@ -25,7 +24,8 @@ from .ui.chrome import TABS, ReaderBar, StatusBar, TabRail, TitleBar
 from .ui.common import OpenSaint, SyncEvent, glyphs, keys
 from .ui.focus import FocusPane
 from .ui.home import HomePane
-from .ui.modals import AskContact, ConfirmWipe, HelpScreen, IconView, ReadingsScreen, VoicePicker, WebPages
+from .ui.modals import (AskContact, ConfirmWipe, HelpScreen, IconView, ReadingsScreen, VoicePicker, WebPages,
+                        WebWindow)
 from .ui.search import SearchPane
 from .ui.settings import SettingsPane
 
@@ -81,6 +81,7 @@ class SaintDirectoryApp(App):
         self._last_input = time.monotonic()
         self.reader = tts.Reader(self.ctx.cfg, emit=self._reader_emit)
         self._reading_target = None
+        self.web_gate = None            # the web window's way to pages in English (webgate.Gateway), once used
 
     # ------------------------------------------------------------ layout
     def compose(self) -> ComposeResult:
@@ -309,7 +310,7 @@ class SaintDirectoryApp(App):
             scr = self.screen
             if scr is self.w_screen:
                 return True
-            if not isinstance(scr, (HelpScreen, ReadingsScreen, IconView, WebPages)):
+            if not isinstance(scr, (HelpScreen, ReadingsScreen, IconView, WebPages, WebWindow)):
                 return False
             if not close:
                 return True
@@ -782,36 +783,47 @@ class SaintDirectoryApp(App):
 
     # ------------------------------------------------------------ web pages
     def page_opener(self) -> str:
-        """'w3m' when web pages open in w3m here in the terminal (those that can be read without
-        JavaScript), else 'browser'."""
-        driver = getattr(self, "_driver", None)
-        if (self.ctx.cfg["w3m"] and browse.w3m() and not term.in_window() and driver is not None
-                and driver.can_suspend):
-            return "w3m"
-        return "browser"
+        """'w3m' when web pages open in the web window (w3m inside saintd: those that can be
+        read without JavaScript), else 'browser'."""
+        return "w3m" if self.ctx.cfg["w3m"] and webterm.available()[0] else "browser"
+
+    def web_gateway(self):
+        """The web window's way to pages in English (started the first time it is needed)."""
+        if self.web_gate is None:
+            from .webgate import Gateway
+
+            def to_browser(url: str) -> bool:
+                return False if browse.browser_in_terminal() else browse.open_in_browser(url)
+            self.web_gate = Gateway(self.ctx.cfg, self.ctx.tr_fg)
+            self.web_gate.on_browser = to_browser
+        return self.web_gate
 
     def open_page(self, url: str) -> None:
-        """Open a web page: in w3m, here in the terminal, when it can show the page (and
+        """Open a web page: in the web window (w3m inside saintd) when it can show the page (and
         Settings allows), else in the web browser. What happened shows in a notice."""
         if not (url or "").startswith(("http://", "https://")):
             return
-        driver = getattr(self, "_driver", None)
         if not self.ctx.cfg["w3m"]:
             self._to_browser(url, "")
-        elif term.in_window() or driver is None or not driver.can_suspend:
-            self._to_browser(url, " (w3m needs a terminal)")
-        elif not browse.w3m():
-            self._to_browser(url, " (w3m is not installed)")
-        else:
-            self.notify(f"Opening {browse.short(url)}…", timeout=3)
-            self._probe_page(url)
+            return
+        ok, why = webterm.available()
+        if not ok:
+            self._to_browser(url, why)
+            return
+        self.notify(f"Opening {browse.short(url)}…", timeout=3)
+        self._probe_page(url)
 
     @work(thread=True, exclusive=True, group="open-page", exit_on_error=False)
     def _probe_page(self, url: str) -> None:
-        """Can w3m show the page? Its text is looked at once and not kept."""
+        """Can w3m show the page? It is fetched once (without the contact for Wikimedia) and kept
+        in memory a few minutes, for the web window to put into English."""
         try:
-            why = " (it needs JavaScript)" if browse.script_heavy(
-                self.ctx.http_fg.get_text(url, timeout=15, retries=1)) else ""
+            webterm.w3m_settings()                      # asked once, here rather than on the main thread
+            _final, page, ctype, _lang = self.web_gateway().fetch(url)
+            if page:
+                why = " (it needs JavaScript)" if browse.script_heavy(page) else ""
+            else:
+                why = "" if ctype.lower().startswith("text/") else " (it is not a web page)"
         except Cancelled:
             return
         except Exception:
@@ -822,17 +834,27 @@ class SaintDirectoryApp(App):
         if why:
             self._to_browser(url, why)
             return
-        from textual.app import SuspendNotSupported
-        try:
-            with self.suspend():                       # q leaves w3m at once (it asks first by default)
-                subprocess.run([browse.w3m() or "w3m", "-o", "confirm_qq=false", url])
-        except SuspendNotSupported:
-            self._to_browser(url, " (w3m needs a terminal)")
-            return
-        except OSError as e:
-            self._to_browser(url, f" (w3m did not start: {e.strerror or e})")
-            return
-        self.notify(f"Back from w3m: {browse.short(url)}", timeout=3)
+        if isinstance(self.screen, WebWindow):
+            self.screen.dismiss(None)                   # one web window at a time
+        cfg = self.ctx.cfg
+        english = bool(cfg["web_translate"])
+        gate = self.web_gateway()
+        start = gate.address(url) if english else url
+        pictures = (bool(cfg["web_pictures"]) and self.graphics_mode in graphics.PICTURE_MODES
+                    and webterm.w3m_pictures())
+        window = WebWindow(url, start, pictures=pictures, english=english)
+
+        def news(*args) -> None:
+            try:
+                self.call_from_thread(window.english_news, *args)
+            except Exception:
+                pass
+        gate.listener = news if english else None
+
+        def closed(error: str | None) -> None:
+            if error:
+                self._to_browser(url, f" (w3m did not start: {error})")
+        self.push_screen(window, closed)
 
     def _to_browser(self, url: str, why: str) -> None:
         if browse.browser_in_terminal():               # lynx, links… must have the terminal to themselves
@@ -850,6 +872,8 @@ class SaintDirectoryApp(App):
 
     async def action_quit(self) -> None:
         self.reader.shutdown()
+        if self.web_gate is not None:
+            self.web_gate.stop()
         self.ctx.http_bg.stop.set()
         self.ctx.http_fg.stop.set()
         driver = getattr(self, "_driver", None)
@@ -862,6 +886,8 @@ class SaintDirectoryApp(App):
             self.reader.shutdown()
         except Exception:
             pass
+        if self.web_gate is not None:
+            self.web_gate.stop()
         try:
             self.ctx.close()
         except Exception:

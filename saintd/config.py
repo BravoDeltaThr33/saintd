@@ -90,7 +90,9 @@ DEFAULTS: dict[str, Any] = {
     "use_htc": True,                # Holy Trinity calendar: English lives, troparia and kontakia
     "use_orthodoxwiki": True,       # OrthodoxWiki articles when Wikipedia has none
     "show_icons": True,             # download and show icons of the saints
-    "w3m": True,                    # open web pages in w3m in the terminal when it can show them
+    "w3m": True,                    # open web pages in the web window (w3m inside saintd) when it can show them
+    "web_translate": True,          # ... in English (through saintd's translator)
+    "web_pictures": True,           # ... with their pictures
     "graphics": "auto",             # auto | kitty | iterm | sixel | blocks | off
     "translator": "mymemory",       # mymemory | lingva | libretranslate | ollama | off
     "mymemory_email": "",

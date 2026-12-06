@@ -309,8 +309,8 @@ class Screen:
     def _csi(self, params: str, inter: str, final: str) -> None:
         if inter:
             return                                  # DECRQM and similar questions: not answered
-        if params[:1] in "<=>?":
-            if params[:1] == "?" and final in "hl":
+        if params and params[0] in "<=>?":
+            if params[0] == "?" and final in "hl":
                 on = final == "h"
                 for p in params[1:].split(";"):
                     if p == "25":

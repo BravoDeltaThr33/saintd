@@ -18,7 +18,7 @@ from textual.app import ComposeResult
 from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.widgets import Button, Input, Label, ProgressBar, RadioButton, RadioSet, RichLog, Select, Static, Switch
 
-from .. import icons, system, term, tts
+from .. import browse, icons, system, term, tts, webterm
 from ..config import TRANSLATORS
 from ..net import NetError
 from ..sources import SOURCES
@@ -128,11 +128,14 @@ class SettingsPane(LazyPage, VerticalScroll):
         sw.compose_add_child(Switch(value=bool(cfg["show_icons"]), id="sw-show_icons", classes="mini"))
         sw.compose_add_child(Label("Download and show icons of the saints", classes="sw-label"))
         disp.compose_add_child(sw)
-        sw = Horizontal(classes="sw-row")
-        sw.compose_add_child(Switch(value=bool(cfg["w3m"]), id="sw-w3m", classes="mini"))
-        sw.compose_add_child(Label("Open web pages in w3m, here in the terminal (pages that need JavaScript open "
-                                   "in your web browser)", classes="sw-label"))
-        disp.compose_add_child(sw)
+        for key, text in (("w3m", "Open web pages in the web window, w3m inside saintd (pages that need JavaScript "
+                                  "open in your web browser)"),
+                          ("web_translate", "Put web pages into English, with the translator under Translation"),
+                          ("web_pictures", "Show the pictures of web pages")):
+            sw = Horizontal(classes="sw-row")
+            sw.compose_add_child(Switch(value=bool(cfg[key]), id=f"sw-{key}", classes="mini"))
+            sw.compose_add_child(Label(text, classes="sw-label"))
+            disp.compose_add_child(sw)
         disp.compose_add_child(Static(id="term-report", classes="term-report"))
         yield disp
         # ------------------------------------------------------- reading aloud
@@ -539,6 +542,17 @@ class SettingsPane(LazyPage, VerticalScroll):
         n, size = icons.cache_size()
         t.append(f"\n  {'Icon cache':<15} ", style="bold dim")
         t.append(f"{n} icons, {size / 1048576:.1f} MB")
+        ok, why = webterm.available()
+        t.append(f"\n  {'Web window':<15} ", style="bold dim")
+        if ok:
+            t.append(f"w3m ({browse.w3m()})")
+            if not webterm.w3m_pictures():
+                t.append(", built without pictures: a picture's name shows in its place")
+        elif system.WINDOWS or system.PROGRAM:
+            t.append("web pages open in your web browser (the web window needs Linux or macOS)")
+        else:
+            t.append("w3m is not installed: " + system.pick("sudo apt install w3m", "brew install w3m", "")
+                     + " (or run install.sh again)")
         if term.in_window():
             t.append("\n  saintd draws this window itself, with true images as in Kitty and Ghostty.", style="dim")
         else:
