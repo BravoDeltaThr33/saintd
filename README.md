@@ -22,23 +22,21 @@ F1 Home  F2 Search  F3 Focus  F4 Settings  P listen  ? Help  / search box  Esc t
 | **The icon view (V)** | **Settings** |
 | ![Icon view](docs/iconview.png) | ![Settings](docs/settings.png) |
 
-## What's new in 2.9.0
+## What's new in 2.10.0
 
-- **The saint's pages on the web, in w3m.** **O** in Focus lists them (Wikipedia, the whole Mystagogy post, Azbuka
-  Very, the Holy Trinity calendar and more). A page opens in [w3m](https://w3m.sourceforge.net/), here in the
-  terminal, when w3m is installed and the page can be read without JavaScript; any other page opens in your web
-  browser. Links in Focus, the Help and the readings open the same way.
-- **Less kept from other sites.** Of a Mystagogy Resource Center post saintd keeps only the opening paragraph, with a
-  link to the whole post. From Azbuka Very it reads only the day feed it offers to other sites (the day's saints and
-  icons) and links each saint's page instead of reading it. The whole posts and Russian lives that earlier versions
-  kept are cleared at the first start. The Holy Trinity calendar is still read only for the saint you open, and its
-  day page is now linked.
-- **Reading voices.** The first time you listen, saintd offers public-domain Piper voices (Norman, John, Kristin,
-  Cori, Joe, Bryce), and Settings shows each voice's licence. Jenny is named "Jenny (Dioco)", as her licence asks.
-- `LICENSE` is now the plain MIT text; its note on the sources' own terms moved to [License](#license).
-- New screenshots, of St Monica: her Wikipedia article and a public-domain painting from Wikimedia Commons.
+- **The web window.** A web page now opens in a window inside saintd, where [w3m](https://w3m.sourceforge.net/) shows
+  it, so you never leave saintd ([screenshot](docs/webwindow.png)). Its pictures show as the icons do: true images in
+  Kitty and Ghostty, colour blocks in Tilix and the like. A click on a link follows it, **M** hands the page to your
+  web browser, and **Esc** or **Q** closes the window (see [Keys](#keys)).
+- **Web pages in English.** A page in another language is put into English by the translator in **Settings →
+  Translation**; the top of the page says so and links the original, and a long page comes again by itself once all
+  of it is in English. **Settings → Display & Pictures** switches this off, and the pages' pictures too.
+- **Everything saintd uses, in one list.** [What saintd uses](#what-saintd-uses) names each program, what it is for
+  and how to install it, and `./install.sh` offers the ones this computer lacks (w3m, w3m's picture add-on, an audio
+  player, tkinter, a voice when Piper could not be added) and installs them if you say yes.
 
-Earlier: **2.8.3** the gilded kiot credited; **2.8.2** credits in the Help and here, and the licences of everything
+Earlier: **2.9** the saint's pages on the web, less kept from other sites, public-domain voices first and new
+screenshots; **2.8.3** the gilded kiot credited; **2.8.2** credits in the Help and here, and the licences of everything
 inside saintd.exe; **2.8.1** every key, button and setting checked against the Help, the status bar and this README;
 **2.8** the Ispovednik calendar, and clearer English names from the Russian calendars; **2.7** the best pictures in
 every terminal, and truer colours; **2.6** saintd.exe and `saintd --window`; **2.5** macOS and Windows; **2.4** more
@@ -62,6 +60,29 @@ cd saintd
 ./install.sh
 saintd
 ```
+
+### What saintd uses
+
+saintd itself needs only Python; these make all of it work. `./install.sh` adds Piper and offers w3m, w3m-img, an
+audio player and tkinter where they are missing (on macOS, w3m), and eSpeak NG if Piper could not be added. The last
+three are up to you.
+
+| Program | What saintd uses it for | Debian, Ubuntu, Mint | macOS |
+|---|---|---|---|
+| **w3m** | The web window: web pages inside saintd | `sudo apt install w3m` | `brew install w3m` (built without pictures: the web window shows their names) |
+| **w3m-img** | Pictures in w3m when you run it on its own (in the web window saintd draws them) | `sudo apt install w3m-img` | – |
+| **Piper** | Natural voices for [reading aloud](#reading-aloud) | The installers add it; or `pipx inject saint-directory piper-tts` | The same |
+| **An audio player** | Plays the voices: `pw-play`, `paplay`, `aplay`, `ffplay`, `mpv` or `play` | `sudo apt install pipewire-bin` | Comes with macOS |
+| **tkinter** | `saintd --window`: saintd in a window of its own | `sudo apt install python3-tk` | `brew install python-tk` |
+| **eSpeak NG** | A light voice where Piper can't run ([other engines](#reading-aloud)) | `sudo apt install espeak-ng` | `brew install espeak-ng` (macOS has voices of its own) |
+| **Kitty** 0.28+ or **Ghostty** | Icons and web pictures as true images ([other terminals](#pictures-in-your-terminal) show colour blocks or Sixel) | `sudo apt install kitty` (Ubuntu 24.04, Mint 22, Debian 13 or newer, else [its installer](https://sw.kovidgoyal.net/kitty/binary/)); [Ghostty](https://ghostty.org/docs/install/binary) | `brew install --cask kitty` (or `ghostty`) |
+| **A web browser** | Pages that need JavaScript, and **M** in the web window | Any | Any |
+| **Ollama** | [Translation](#where-the-information-comes-from) on your own computer, unlimited and offline, instead of an online translator | `curl -fsSL https://ollama.com/install.sh \| sh`, then `ollama pull qwen3:8b` | [The app](https://ollama.com/download), then `ollama pull qwen3:8b` |
+
+Elsewhere the installer uses the system's own names: Fedora `sudo dnf install w3m w3m-img pipewire-utils
+python3-tkinter espeak-ng`, Arch `sudo pacman -S w3m imlib2 pipewire tk espeak-ng`, openSUSE `sudo zypper install w3m
+w3m-inline-image pipewire-tools python3-tk espeak-ng`. On Windows saintd uses Windows' own voices and sound, and opens
+web pages in your web browser.
 
 ### The Windows program (saintd.exe)
 
@@ -96,6 +117,10 @@ Then open a new terminal and run `saintd` (or `saintd --window`). `-ExecutionPol
 `~/.local/share/saintd-venv` (Windows: `%USERPROFILE%\.local\share\saintd-venv`) with `saintd` in `~/.local/bin`
 (added to your PATH on Windows), and add **Piper** for natural voices. Once you have pipx, the next install uses it
 and removes the private environment; `./install.sh --no-pipx` (`install.ps1 -NoPipx`) always uses the private one.
+
+`install.sh` then lists what else saintd can use that this computer lacks (see [What saintd uses](#what-saintd-uses))
+and installs it with apt, dnf, pacman, zypper or Homebrew (with `sudo`) if you answer yes. `./install.sh --extras`
+installs them without asking, `--no-extras` leaves them out.
 
 ### Upgrading and uninstalling
 
@@ -150,13 +175,15 @@ credits ([screenshot](docs/help.png)).
 | Home | **← → ↑ ↓** move the day and **PgUp / PgDn** the month (on the calendar) · **[ ]** previous / next day, from anywhere on Home · **T** today (or **Home** on the calendar) · **S** the day's Scripture readings in full · **N** a random saint · **P** listen to the day · **C / L / G** cursor to the calendar / the day's saints / the Gospel and Epistle · **Enter** open the highlighted saint (on the calendar: the day's list) · **F** save / unsave the highlighted saint ★ (or the Saint of the Day) |
 | Search | **/** or **Ctrl+F** search box (every letter typed there goes into the search) · **↓** or **Enter** to the results, where **Enter** opens a saint in Focus, **F** saves / unsaves it ★ and **P** listens · **Ctrl+R** clear the search and every filter |
 | Focus | **↑ ↓ PgUp PgDn Home End** scroll, **Space** one page down · **[ ]** previous / next saint of the list you came from, **B** back to that list, on the same saint · **P** listen: life, hymns and history · **V** the icon as large as the window allows, with the hymns (or click the icon) · **F** save / unsave ★ · **I** show or hide the header card (its facts then move into the article) · **R** refresh from the internet · **T** table of contents · **O** the saint's pages on the web (see below), **Enter** opens one, **Esc** or **Q** closes the list |
+| The web window | **Esc** or **Q** close it (**Esc** first closes w3m's menu, or drops a question w3m asks) · **Tab / Shift+Tab** next / previous link · **Enter**, or a click, follows it · **B** back · **U** another address · **/** find, **n** the next · **R** load it again · **M** your web browser (or click *Web browser* at the top) · **H** w3m's help, with all its keys · **↑ ↓ PgUp PgDn Space** scroll · **F1–F4**, **Ctrl+B** and **Ctrl+Q** as everywhere (**F1–F4** close the window first) |
 | saintd's own window | **Ctrl+=** / **Ctrl+-** (or Ctrl and the wheel) larger / smaller text, **Ctrl+0** the usual size · **F11** full screen (again: back) · **Ctrl+V** or **Shift+Insert** paste · closing the window quits, as **Ctrl+Q** does; it keeps its size, place and text size |
 
 **Web pages:** **O** in Focus lists the saint's pages (a saint with only one opens it at once). A page, from that list
-or a link you click, opens in **w3m**, here in the terminal, when w3m is installed and the page can be read without
-JavaScript (**q** in w3m comes back to saintd). Pages that need scripts open in your web browser, as every page does
-in saintd's own window or when you switch w3m off in **Settings → Display & Pictures**. To get w3m: `sudo apt install
-w3m` (Linux) or `brew install w3m` (macOS).
+or a link you click, opens in the **web window**, a window inside saintd where w3m shows it with its pictures, when w3m
+is installed and the page can be read without JavaScript. Pages that need scripts open in your web browser, as every
+page does on Windows or when you switch the web window off in **Settings → Display & Pictures**, which also chooses
+whether pages come in English and show their pictures. The installer offers w3m; or `sudo apt install w3m` (Linux),
+`brew install w3m` (macOS).
 
 ## Pictures in your terminal
 
@@ -181,9 +208,10 @@ found, with tips for better pictures.
 True images put each icon in a **gilded kiot** (an icon case) made to its shape, give a saint without a picture a
 **painted icon blank** (gold leaf, a halo with the initial, the name inscribed), head the hymns with the three-bar
 cross, and head the tab column with the **double-headed eagle** of the Church of Greece, painted for the size of your
-window. Sextant blocks show all of these more coarsely; half blocks keep the kiot and turn the cross and the eagle
-into lines of text. The light behind the eagle [pulses](docs/pulse.png) when you switch tabs and at no other time
-(with iTerm2 images and Sixel, an eagle too large to send many times a second stays still).
+window. The pictures of web pages in the web window are drawn the same way. Sextant blocks show all of these more
+coarsely; half blocks keep the kiot and turn the cross and the eagle into lines of text. The light behind the eagle
+[pulses](docs/pulse.png) when you switch tabs and at no other time (with iTerm2 images and Sixel, an eagle too large
+to send many times a second stays still).
 
 Choose for yourself in **Settings → Display & Pictures** (Automatic, Kitty, iTerm2 inline images, Sixel, Colour blocks
 or Off), or for one run with `SAINTD_GRAPHICS=blocks saintd` (or `kitty`, `iterm`, `sixel`, `off`). Icons are
@@ -325,9 +353,12 @@ elsewhere; on Linux and macOS `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_CACHE_
 - **saintd.exe won't start, or your antivirus stops it**: antivirus programs sometimes distrust one-file PyInstaller
   programs. Check the file against `saintd.exe.sha256` on the release page and allow it. If the window closes with an
   error, the details are in `%LOCALAPPDATA%\saintd\window-error.log`.
-- **A web page opens in the browser, not in w3m**: install w3m (see [Keys](#keys)) and check that w3m is switched on
-  in **Settings → Display & Pictures**. Pages that need JavaScript (a bot check, or a page built by its scripts) always
-  open in the browser, and so does every page in saintd's own window.
+- **A web page opens in the browser, not in the web window**: install w3m (`./install.sh` again offers it) and check
+  that the web window is switched on in **Settings → Display & Pictures**. Pages that need JavaScript (a bot check, or
+  a page built by its scripts) always open in the browser, and on Windows every page does.
+- **A web page stays partly in another language**: the translator's daily allowance ran out (MyMemory gives about
+  5,000 characters a day, ten times as much with an e-mail in **Settings → Translation**) or it did not answer; **R**
+  in the web window tries again.
 - **`saintd --window` says it needs tkinter**: `sudo apt install python3-tk` (Debian, Ubuntu) or `brew install
   python-tk` (macOS); the python.org installers for macOS and Windows include it.
 
@@ -361,20 +392,25 @@ saintd is built from the work of many others. The Help (**?**) holds the same cr
   Commons](https://commons.wikimedia.org/wiki/File:Flag_of_the_Greek_Orthodox_Church.svg), in the public domain. The
   three-bar cross, the icon blank and the colour-block pictures are drawn by saintd's own code.
 - **The gilded kiot** around the icons was made for saintd with [Google Gemini](https://gemini.google.com/).
-- **The screenshots** in `docs/` show text from Wikipedia, shortened by saintd: the article [Saint
-  Monica](https://en.wikipedia.org/wiki/Saint_Monica) and the calendar pages for [May
+- **The screenshots** in `docs/` show text from Wikipedia, shortened by saintd (the web window shows it as it is):
+  the article [Saint Monica](https://en.wikipedia.org/wiki/Saint_Monica) and the calendar pages for [May
   4](https://en.wikipedia.org/wiki/May_4_(Eastern_Orthodox_liturgics)), [August
   27](https://en.wikipedia.org/wiki/August_27_(Eastern_Orthodox_liturgics)) and [October
   24](https://en.wikipedia.org/wiki/October_24_(Eastern_Orthodox_liturgics)), by their authors, under [CC BY-SA
   4.0](https://creativecommons.org/licenses/by-sa/4.0/), which the screenshots are shared under too. The icon is
   Piero della Francesca's [*Saint Monica*](https://commons.wikimedia.org/wiki/File:Piero,_santa_monaca.jpg) (about
-  1455–60, public domain), and the readings are from the King James Version (public domain).
+  1455–60, public domain), the web window shows Benozzo Gozzoli's [*Saint
+  Monica*](https://commons.wikimedia.org/wiki/File:Monica_of_Hippo_by_Gozzoli.jpg) (1464–65, public domain), and
+  the readings are from the King James Version (public domain).
 - **Reading aloud:** [Piper](https://github.com/OHF-Voice/piper1-gpl) (the Home Assistant authors, GPL-3.0) with
   voices from [piper-voices](https://huggingface.co/rhasspy/piper-voices), each under the licence on its model card,
   which Settings shows beside it (the public-domain voices come first; some others are only for non-commercial use;
   Jenny's voice is "Jenny (Dioco)"), or your computer's own voices: RHVoice, SVOX Pico, eSpeak NG, Speech
   Dispatcher, Festival, macOS and Windows.
-- **Translation:** MyMemory (Translated), Lingva, LibreTranslate or Ollama, whichever you choose.
+- **Translation** of articles, lives and web pages: MyMemory (Translated), Lingva, LibreTranslate or Ollama,
+  whichever you choose.
+- **The web window** shows pages with [w3m](https://github.com/tats/w3m) (Akinori Ito, Hironori Sakamoto, Fumitoshi
+  Ukai and its other authors, under w3m's own permissive licence), installed on your computer, not part of saintd.
 - **Software:** [Textual](https://github.com/Textualize/textual) and [Rich](https://github.com/Textualize/rich) (Will
   McGugan, MIT), [httpx](https://www.python-httpx.org/) (Encode, BSD-3-Clause), [Pillow](https://python-pillow.org/)
   (Jeffrey A. Clark and contributors, after PIL by Fredrik Lundh and Secret Labs AB; MIT-CMU) and the packages they

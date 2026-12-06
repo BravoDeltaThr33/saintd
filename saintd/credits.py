@@ -46,10 +46,13 @@ icon. Settings shows every source's terms (Data sources & API information) and s
   under the licence on its model card, which Settings shows beside it: the public-domain voices come first, and
   some others are only for non-commercial use. Jenny's voice is "Jenny (Dioco)". Or the voices already on your
   computer: RHVoice, SVOX Pico, eSpeak NG, Speech Dispatcher, Festival, or those of macOS and Windows.
-- Translation by the service you choose: MyMemory (Translated), Lingva, LibreTranslate or Ollama.
+- Translation of articles, Lives and web pages by the service you choose: MyMemory (Translated), Lingva,
+  LibreTranslate or Ollama.
 
 **Software**
 
+- The web window shows pages with w3m (Akinori Ito, Hironori Sakamoto, Fumitoshi Ukai and its other authors, under
+  w3m's own permissive licence), installed on your computer, not part of saintd.
 - Textual and Rich (Will McGugan, MIT), httpx (Encode, BSD-3-Clause), Pillow (Jeffrey A. Clark and contributors,
   after PIL by Fredrik Lundh and Secret Labs AB; MIT-CMU) and the packages they use, each under its own licence.
 - saintd.exe also holds Python (PSF licence) with Tcl/Tk and OpenSSL, the DejaVu fonts (© Bitstream, Inc. and the

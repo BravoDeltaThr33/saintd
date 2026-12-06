@@ -91,10 +91,7 @@ Click a saint under *Also Commemorated* to open them. On wide terminals the hymn
 the saints who share them and the sources stand in a column beside the life.
 
 **O** lists the saint's pages on the web (a saint with only one opens it at once): **Enter** opens
-the one under the cursor, and **Esc**, **Q** or **O** closes the list. A page (from the list, or a
-link you click) opens in **w3m**, here in the terminal, when w3m is installed and the page can be
-read without JavaScript, and **q** in w3m comes back to saintd. Any other page opens in your web
-browser, as every page does in saintd's own window or when **Settings → Display & Pictures** says so.
+the one under the cursor, and **Esc**, **Q** or **O** closes the list. {pages}
 
 ## Reading aloud
 
@@ -153,6 +150,35 @@ Closing the window quits saintd, as **Ctrl+Q** does. Its size, place and text si
 """
 
 
+WEB_HELP = """\
+## The web window
+
+A web page opens in a window inside saintd, where **w3m** shows it, pictures and all, so you
+never leave saintd. Its keys go to w3m, but **F1–F4**, **Ctrl+B** and **Ctrl+Q** do what they do
+everywhere (**F1–F4** close the window first). The mouse works too: click a link to follow it,
+scroll with the wheel, right-click for w3m's menu.
+
+| Key | What it does |
+|---|---|
+| **Esc** or **Q** | Close the window (**Esc** first closes w3m's menu, or drops a question w3m asks) |
+| **Tab** / **Shift+Tab** | Next / previous link |
+| **Enter** | Follow the link under the cursor |
+| **B** | Back to the page before |
+| **U** | Go to another address |
+| **/** | Find on the page (**n** the next match) |
+| **R** | Load the page again |
+| **M** | Open the page in your web browser (or click *Web browser* at the top) |
+| **H** | w3m's help, with all of its keys |
+| **{updown} PgUp PgDn Space** | Scroll |
+
+**Settings → Display & Pictures** chooses whether pages open here, whether they are put into
+English and whether their pictures show. A page in another language is put into English by the
+translator under **Settings → Translation**: the top of the page says so and links the original,
+and a long page comes again by itself once all of it is in English.{w3m_missing}
+
+"""
+
+
 def help_text(g: dict) -> str:
     """The help, drawn with the symbols in use (Unicode or Plain ASCII), with the window's
     own keys when saintd runs in its window, and the credits at the end."""
@@ -164,7 +190,25 @@ def help_text(g: dict) -> str:
         engines = "Piper's natural voices (downloaded once,\nthen offline), " + system.pick(
             "RHVoice, SVOX Pico, eSpeak NG, Speech Dispatcher or Festival", "the voices of macOS or eSpeak NG",
             "the voices of Windows or eSpeak NG")
-    text = HELP.format(engines=engines, **{k: g[k] for k in keys_})
+    from .. import browse, webterm
+    if webterm.UNIX and not system.PROGRAM:             # the web window: w3m inside saintd
+        pages = ("A page (from the list, or a link you click) opens in the **web window** (see below) when\n"
+                 "w3m is installed and the page can be read without JavaScript. Any other page opens in your\n"
+                 "web browser, as every page does when **Settings → Display & Pictures** says so.")
+    else:
+        pages = "A page (from the list, or a link you click) opens in your web browser."
+    text = HELP.format(engines=engines, pages=pages, **{k: g[k] for k in keys_})
+    if webterm.UNIX and not system.PROGRAM:
+        if not browse.w3m():
+            missing = system.pick("\n\nw3m is not installed yet: `sudo apt install w3m` (or run install.sh again).",
+                                  "\n\nw3m is not installed yet: `brew install w3m` (or run install.sh again).", "")
+        elif not webterm.w3m_pictures():
+            missing = ("\n\nThis w3m was built without pictures (Homebrew's is), so a picture's name shows in its "
+                       "place.")
+        else:
+            missing = ""
+        web = WEB_HELP.format(updown=g["updown"], w3m_missing=missing)
+        text = text.replace("## Reading aloud", web + "## Reading aloud", 1)
     if term.in_window():
         text = text.replace("## Words you will meet", WINDOW_HELP + "## Words you will meet", 1)
     return text + "\n" + CREDITS
@@ -185,8 +229,8 @@ VIEW_KEYS = [
 
 
 class DialogViewer(MarkdownViewer):
-    """The viewer of the Help and the readings: a link opens as Focus's do (in w3m or the web
-    browser). A plain MarkdownViewer would also try to open it as a file of its own, and the
+    """The viewer of the Help and the readings: a link opens as Focus's do (in the web window or the
+    web browser). A plain MarkdownViewer would also try to open it as a file of its own, and the
     missing file stopped saintd (a click on orthocal.info under the readings did)."""
 
     def __init__(self, markdown: str, *, id: str) -> None:
@@ -312,7 +356,7 @@ class WebPages(ModalScreen):
         from textual.widgets.option_list import Option
 
         from ..browse import short
-        how = ("Enter opens it in w3m, here in the terminal (q in w3m comes back); a page that needs "
+        how = ("Enter opens it in the web window, w3m inside saintd (Esc or q closes it); a page that needs "
                "JavaScript opens in your web browser." if self.opener == "w3m" else
                "Enter opens it in your web browser.")
         with Vertical(id="web-box"):
@@ -349,6 +393,140 @@ class WebPages(ModalScreen):
 
     def action_close(self) -> None:
         self.dismiss(None)
+
+
+class WebWindow(ModalScreen):
+    """A web page in w3m, in a window inside saintd (the web window). Esc, or q in w3m,
+    closes it; every other key but F1-F4, Ctrl+B and Ctrl+Q goes to w3m, and so does the
+    mouse. Dismissed with None, or with why w3m did not start."""
+
+    BINDINGS = [Binding("escape", "close", show=False)]
+
+    def __init__(self, url: str, start: str, *, pictures: bool, english: bool) -> None:
+        super().__init__()
+        self.url = url                  # the page's own address
+        self.start = start              # what w3m opens: the page, or saintd's English copy of it
+        self.pictures = pictures
+        self.english = english
+        self.state = ""                 # how far the English has come, for the title bar
+
+    def compose(self) -> ComposeResult:
+        from ..webterm import TermView
+        with Vertical(id="ww-box"):
+            with Horizontal(id="ww-top"):
+                yield Static(id="ww-title")
+                yield Static(id="ww-actions")
+            yield TermView(self._command, id="ww-term")
+            yield Static(id="ww-keys", classes="hint")
+
+    def _command(self, cols: int, rows: int, cell: tuple[int, int]):
+        from ..webterm import browser_command, w3m_command
+        return w3m_command(self.start, cols, rows, cell, pictures=self.pictures, browser_cmd=browser_command())
+
+    def on_mount(self) -> None:
+        self._titles()
+        self.call_after_refresh(self._titles)
+        self.query_one("#ww-term").focus()
+        status = getattr(self.app, "w_status", None)
+        if status is not None:
+            status.set_web(True)
+
+    def on_resize(self) -> None:
+        self.call_after_refresh(self._titles)
+
+    def _titles(self) -> None:
+        from rich.text import Text
+
+        from ..browse import short
+        g = glyphs(self.app)
+        sep = f" {g['sep']} "
+        box = self.query_one("#ww-box").size.width or min(self.size.width, max(78, self.size.width * 96 // 100))
+        width = max(20, box - 4)                # inside the border, with a space at each end
+        actions = Text.assemble(("Web browser", "underline"), sep, ("Close", "underline"))
+        try:
+            actions = Text.from_markup(f"[@click=screen.browser]Web browser[/]{sep}[@click=screen.close]Close[/]")
+        except Exception:
+            pass
+        self.query_one("#ww-actions", Static).update(actions)
+        state = f"{sep}{self.state}" if self.state else ""
+        room = max(10, width - len(actions.plain) - len("WEB PAGE  ") - len(state) - 2)
+        title = Text.assemble(("WEB PAGE  ", "bold"), short(self.url, room), (state, "italic"))
+        self.query_one("#ww-title", Static).update(title)
+        hints = [
+            ["Esc or q closes", "Tab next link", "Enter follows it", "B back", "U another address", "/ find",
+             "M your web browser", "H w3m's keys"],
+            ["Esc or q closes", "Tab link", "Enter follow", "B back", "U address", "/ find", "M web browser",
+             "H keys"],
+            ["Esc closes", "Tab link", "Enter follow", "B back", "U address", "M web browser", "H keys"],
+            ["Esc closes", "Tab link", "Enter follow", "B back", "U address", "H keys"],
+            ["Esc closes", "Tab link", "Enter follow", "B back", "H keys"],
+        ]
+        line = next((sep.join(h) for h in hints if len(sep.join(h)) <= width), sep.join(hints[-1]))
+        self.query_one("#ww-keys", Static).update(line)
+
+    def english_news(self, event: str, key, share: int, error: str, partial: bool) -> None:
+        """From the English pages: a page was sent to w3m ("page", with how it went), its English
+        has come further ("progress") or is finished ("done": w3m loads it again if it had only
+        part of it)."""
+        import time
+
+        from ..webterm import TermView
+        gate = getattr(self.app, "web_gate", None)
+        if gate is None or key != gate.last_page:
+            return                          # not the page on the screen
+        if event == "page":
+            self.url = key[0]
+            self.state = {"english": "", "original": "the original", "done": "in English",
+                          "working": f"putting it into English {share}%", "off": "the translator is off",
+                          "quota": "partly in English (quota used up)"}.get(error, "partly in English")
+        elif key[1]:
+            return
+        elif event == "progress":
+            self.state = f"putting it into English {share}%"
+        elif error in ("", "quota"):
+            self.state = "in English" if not error else "partly in English (quota used up)"
+            view = self.query_one(TermView)
+            if not partial:
+                pass
+            elif not view.prompt_open() and time.monotonic() - view.last_key > 1.5:
+                view.send("R")              # w3m loads the page again (and keeps its place)
+            else:
+                self.state += f" {glyphs(self.app)['sep']} R shows all of it"
+        else:
+            self.state = ""
+        self._titles()
+
+    def on_term_view_exited(self, message) -> None:
+        self.dismiss(message.error or None)
+
+    def on_term_view_close_asked(self) -> None:
+        self.action_close()
+
+    def on_click(self) -> None:
+        from ..webterm import TermView
+        self.query_one(TermView).focus()
+
+    def action_browser(self) -> None:
+        from ..webterm import TermView
+        view = self.query_one(TermView)
+        if not view.prompt_open():
+            view.send("M")                  # w3m's M: the page it shows, in the web browser
+        view.focus()
+
+    def action_close(self) -> None:
+        self.dismiss(None)
+
+    def on_unmount(self) -> None:
+        from .. import webterm
+        status = getattr(self.app, "w_status", None)
+        if status is not None and not any(isinstance(s, WebWindow) and s is not self for s in self.app.screen_stack):
+            status.set_web(False)
+        gate = getattr(self.app, "web_gate", None)
+        if gate is not None and gate.listener is not None:
+            gate.listener = None
+        driver = getattr(self.app, "_driver", None)
+        if driver is not None and not self.app.is_headless:
+            webterm.forget_pictures(driver.write)
 
 
 class VoicePicker(ModalScreen):

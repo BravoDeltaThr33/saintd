@@ -27,6 +27,10 @@ class TranslationError(Exception):
 
 
 class Translator:
+    # Translations not kept in the database (web pages): for as long as saintd runs, shared
+    # by every translator.
+    session: dict[tuple[str, str, str], str] = {}
+
     def __init__(self, cfg, db, http: Http) -> None:
         self.cfg = cfg
         self.db = db
@@ -46,19 +50,33 @@ class Translator:
         return not self.quota_hit
 
     # -------------------------------------------------------------- api
-    def translate(self, text: str, src: str = "ru", tgt: str = "en", *, cached_only: bool = False) -> str | None:
+    def translate(self, text: str, src: str = "ru", tgt: str = "en", *, cached_only: bool = False,
+                  keep: bool = True) -> str | None:
+        """The text in English (tgt), from the cache or the translator; None when it is not known
+        and cannot be asked. keep=False: the translation is kept only while saintd runs (web pages)."""
         text = (text or "").strip()
         if not text:
             return ""
         hit = self.db.tr_get(src, tgt, text)
+        if hit is None:
+            hit = Translator.session.get((src, tgt, text))
         if hit is not None:
             return hit
         if cached_only or not self.available():
             return None
         out = self._call(text, src, tgt)
         if out:
-            self.db.tr_put(src, tgt, text, out, self.backend)
+            if keep:
+                self.db.tr_put(src, tgt, text, out, self.backend)
+            else:
+                if len(Translator.session) > 50_000:
+                    Translator.session.clear()
+                Translator.session[(src, tgt, text)] = out
         return out
+
+    def limit(self, src: str) -> int:
+        """The longest text to send the translator at once."""
+        return self._limit(src)
 
     def translate_long(self, text: str, src: str, tgt: str = "en",
                        progress: Callable[[int, int], None] | None = None) -> str | None:

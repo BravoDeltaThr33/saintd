@@ -622,7 +622,7 @@ class FocusPane(LazyPage, Vertical):
             self.action_view_icon()
 
     def action_open_browser(self) -> None:
-        """O: the saint's pages on the web, to read in w3m or the web browser."""
+        """O: the saint's pages on the web, to read in the web window or the web browser."""
         if not self.sid:
             self.set_status("Open a saint first.")
             return
