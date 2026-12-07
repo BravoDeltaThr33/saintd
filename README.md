@@ -22,6 +22,10 @@ F1 Home  F2 Search  F3 Focus  F4 Settings  P listen  ? Help  / search box  Esc t
 | **The icon view (V)** | **Settings** |
 | ![Icon view](docs/iconview.png) | ![Settings](docs/settings.png) |
 
+## What's new in 2.10.1
+
+- **The Settings screenshot** above now shows the web window's switches under **Display & Pictures**.
+
 ## What's new in 2.10.0
 
 - **The web window.** A web page now opens in a window inside saintd, where [w3m](https://w3m.sourceforge.net/) shows
