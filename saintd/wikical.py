@@ -345,7 +345,9 @@ def year_part(text: str) -> str:
         inner = m.group(0)[1:-1].strip()
         if re.search(r"\b(see also|OS|NS|O\.S\.|N\.S\.)\b", inner):
             continue
-        found = inner
+        found = inner.split("; †")[-1]          # '(1762; †1848)'
+        if text.startswith("Repose ("):         # '(1833) and Second Finding (1991) of the Relics of ...'
+            break
         other = re.match(r",? (?:and|with) ([^,;(]+)", text[m.end():])
         if other and (people_in(other.group(1)) or re.match(r"(?:his|her|their|the) ", other.group(1))):
             break

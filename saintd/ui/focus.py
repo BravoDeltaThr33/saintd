@@ -52,6 +52,7 @@ def welcome(g: dict) -> str:
     return WELCOME.replace("{saved}", g["saved"])
 
 
+_READY = "Ready — P listens, ? shows every key"
 SKIP_READING = ("at a glance", "commemorations", "also commemorated", "sources")
 SOURCE_NAMES = (("orthocal", "OCA Synaxarion"), ("htc", "Holy Trinity calendar"), ("htc-hymn", "Holy Trinity hymns"),
                 ("mystagogy", "Mystagogy"), ("isp-life", "Ispovednik life"),
@@ -458,7 +459,7 @@ class FocusPane(LazyPage, Vertical):
             s = self.app.ctx.db.get_saint(self.sid) if self.sid else None
             if s:
                 self._show_hero(s)
-        self.set_status("Ready — P listens, ? shows every key")
+        self.set_status(_READY)
         self._relabel()
         self.app.notify_directory_changed()
 
@@ -468,8 +469,8 @@ class FocusPane(LazyPage, Vertical):
         s = self.app.ctx.db.get_saint(sid)
         if s:
             self._show_hero(s)
-        if path is None and self._status_text.startswith("Looking for an icon"):
-            self.set_status("Ready")
+        if self._status_text.startswith("Looking for an icon"):
+            self.set_status(_READY)
 
     def _render_article(self, home: bool = False, fallback: str | None = None) -> None:
         """Compose the article from the directory: one column, or two on wide screens."""

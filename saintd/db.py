@@ -153,6 +153,9 @@ def hymns_of(stories: list[dict]) -> list[dict]:
 
 # kinds hidden from search unless "include feasts, icons & memorials" is on
 PEOPLE_KINDS = ("saint", "group", "angel")
+# occasions that are not a saint's own day, and the calendars in the order they are believed in (DB.main_days)
+NOT_OWN_DAY = ("Uncovering of relics", "Translation of relics", "Relics", "Glorification", "Birth", "Name day")
+_CALENDARS = {"orthocal": 0, "azbyka": 1, "ispovednik": 2, "wikical": 3}
 
 
 def _row(r: sqlite3.Row | None) -> dict | None:
@@ -334,6 +337,34 @@ class DB:
             rows = self.con.execute("SELECT month, day, label, source FROM feasts WHERE saint_id=? "
                                     "ORDER BY month, day", (sid,)).fetchall()
         return [dict(r) for r in rows]
+
+    def main_days(self, ids: Iterable[int], month: int | None = None, day: int | None = None) -> dict[int, tuple[int, int]]:
+        """Each saint's main feast day (of those in `month`, or on `day`, if given): not a day of the relics
+        when there is another; a day of the OCA's calendar before the others'; the one that most calendars
+        give; then the earliest in the year."""
+        days: dict[int, dict[tuple[int, int], list]] = {}       # {saint: {day: [labels, calendars]}}
+        ids = list(ids)
+        with self.lock:
+            for part in (ids[i:i + 500] for i in range(0, len(ids), 500)):
+                q = ",".join("?" for _ in part)
+                for sid, m, d, label, source in self.con.execute(
+                        f"SELECT saint_id, month, day, label, source FROM feasts WHERE saint_id IN ({q})", part):
+                    if month in (None, m) and day in (None, d):
+                        labels, given = days.setdefault(sid, {}).setdefault((m, d), [set(), set()])
+                        labels.add(label)
+                        given.add(source)
+                several = [sid for sid in part if len(days.get(sid, ())) > 1]
+                for sid, m, d, source in self.con.execute(
+                        f"SELECT saint_id, month, day, source FROM src_titles WHERE saint_id IN "
+                        f"({','.join('?' for _ in several)})", several) if several else ():
+                    if (m, d) in days[sid]:
+                        days[sid][m, d][1].add(source)
+
+        def rank(at: tuple[int, int], labels: set[str], given: set[str]) -> tuple:
+            own = [label not in NOT_OWN_DAY for label in labels]
+            calendars = [n for name, n in _CALENDARS.items() if name in given]
+            return not any(own), 0 not in calendars, not all(own), -len(calendars), min(calendars, default=9), at
+        return {sid: min(of, key=lambda at: rank(at, *of[at])) for sid, of in days.items()}
 
     def saints_on(self, month: int, day: int, people_only: bool = True, moves: Iterable[str] = ()) -> list[dict]:
         """The saints of a church day, those with a full life first, and after them those of the days
@@ -590,8 +621,9 @@ class DB:
                category: str | None = None, include_other: bool = False, saved_only: bool = False,
                moves: Iterable[str] = (), limit: int = 1000, offset: int = 0,
                count: bool = True) -> tuple[list[dict], int]:
-        """The saints that match, and how many there are. `moves` are the days that move (keys of
-        paschalion.MOVING) which fall in the month, or on the day, asked for."""
+        """The saints that match, each with the feast day to show ("feast": the one asked for, or else the
+        main one), and how many there are. `moves` are the days that move (keys of paschalion.MOVING) which
+        fall in the month, or on the day, asked for."""
         where, args, last = [], [], ""
         for variants in query_variants(text):
             ors = " OR ".join("s.search LIKE ?" for _ in variants)
@@ -642,13 +674,12 @@ class DB:
             rows = self.con.execute(
                 f"SELECT s.*, "
                 f"(EXISTS(SELECT 1 FROM stories st WHERE st.saint_id=s.id AND st.source IN ({LIFE_SQL})) "
-                f"OR EXISTS(SELECT 1 FROM articles a WHERE a.saint_id=s.id)) AS has_life, "
-                f"(SELECT printf('%02d-%02d', month, day) FROM feasts f "
-                f"WHERE f.saint_id=s.id ORDER BY month, day LIMIT 1) AS first_feast FROM saints s{w} "
+                f"OR EXISTS(SELECT 1 FROM articles a WHERE a.saint_id=s.id)) AS has_life FROM saints s{w} "
                 f"ORDER BY {rank_sql}{last}(s.kind='group'), has_life DESC, (s.sources LIKE '%orthocal%') DESC, "
                 f"(s.enrich_state=1) DESC, s.core COLLATE NOCASE, s.name COLLATE NOCASE LIMIT ? OFFSET ?",
                 [*args, *rank_args, limit, offset]).fetchall()
-        return [dict(r) for r in rows], n
+        feasts = self.main_days([r["id"] for r in rows], month, day)
+        return [{**dict(r), "feast": feasts.get(r["id"])} for r in rows], n
 
     def wipe_directory(self) -> None:
         """Forget the directory but keep downloaded responses and translations,

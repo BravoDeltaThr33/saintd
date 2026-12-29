@@ -23,7 +23,7 @@ from .db import DB, SHORT_LIVES, cats_to_str, str_to_cats
 from .net import NetError
 from .owiki import DISAMBIGUATION
 
-FILING = "2.11"                                 # the rules the calendars' lines are filed by
+FILING = "2.11.1"                               # the rules the calendars' lines are filed by
 ORDER = ("orthocal", "orthocal-life", "azbyka", "ispovednik", "wikical")       # as a build files them
 PEOPLE = ("saint", "group")
 _BUILT = ("orthocal", "wikical", *SHORT_LIVES)  # the stories a build writes; the others are found out later
@@ -178,7 +178,7 @@ def carry(old: DB, new: DB) -> None:
         elif o["enrich_state"] == 2 and not n["qid_hint"] and n["core"] == o["core"]:
             upd |= {"enrich_state": 2, "enriched_at": o["enriched_at"]}         # looked for, and not found
         if n["ru_text"] == o["ru_text"] and russian_only(n["sources"]) and russian_only(o["sources"]) \
-                and (o["ru_mt"] or o["qid"]):
+                and (o["ru_mt"] or o["qid"]) and not (n["kind"] == "group" and ru.together_english(n["ru_text"])):
             upd |= {k: o[k] for k in ("name", "core", "ru_en", "ru_mt")}         # named by Wikidata, or translated
         if upd:
             new.update_saint(sid, upd, commit=False)

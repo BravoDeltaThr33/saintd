@@ -251,7 +251,7 @@ class SearchPane(LazyPage, Vertical):
             # one row a saint: a long name ends in "…" and keeps its marks
             name = Text(_fit(r["name"], widths.get("name", 0) - len(marks.plain)))
             name.append_text(marks)
-            cells = {"feast": fmt_feast(r.get("first_feast")) or ("moves" if r["moves"] else ""),
+            cells = {"feast": fmt_feast(r["feast"]) or ("moves" if r["moves"] else ""),
                      "century": short_century(r["century"], widths.get("century", 0)),
                      "gender": r["gender"], "country": _fit(r["country"], widths.get("country", 0)),
                      "kind": _fit(kind, widths.get("kind", 0))}

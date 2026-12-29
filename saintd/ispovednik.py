@@ -140,6 +140,8 @@ def clean(text: str) -> str:
     # an abbess: 'Прп. Бригитты, игум. Кильдарской', 'Прп. Харитины, княжны Литовской, игум.'
     t = _ABBESS_PLACE.sub(r"\1гумении", t)
     t = _ABBESS_AFTER.sub(r"\1игумении", t)
+    t = t.replace("на Черных озерах", "Черноезерского")       # Antony of Black Lake, as Azbuka Very writes him
+    t = t.replace("Ап. Петра (Поклонение честным веригам)", "Поклонение честным веригам ап. Петра")
     # 'Св. ап. Иуды' -> 'Ап. Иуды': the saint's own title first, as in Azbuka Very
     t = re.sub(r"^Св\.\s+(?:славного\s+)?([а-яё]+\.)", lambda m: m.group(1).capitalize()
                if m.group(1) in ru.TITLES else m.group(0), t)
