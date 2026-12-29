@@ -26,7 +26,7 @@ TITLES: dict[str, tuple[str, str | None, bool]] = {
     "свт.": ("St", "Male", False), "свтт.": ("Saints", None, True),
     "ап.": ("Apostle", "Male", False), "апп.": ("Apostles", None, True),
     "прор.": ("Prophet", "Male", False), "прорр.": ("Prophets", None, True),
-    "пророчицы": ("Prophetess", "Female", False),
+    "пророчицы": ("Prophetess", "Female", False), "пророчц.": ("Prophetess", "Female", False),
     "прав.": ("Righteous", None, False), "правв.": ("Righteous", None, True),
     "блж.": ("Blessed", None, False), "блжж.": ("Blessed", None, True),
     "блгв.": ("Right-believing", None, False), "блгвв.": ("Right-believing", None, True),
@@ -64,8 +64,11 @@ ROLE_WORDS: list[tuple[str, str]] = [
 FEAST_RX = re.compile(
     r"^(Предпразднство|Попразднство|Отдание|Рождество|Введение|Богоявление|Крещение|Сретение|Благовещение|"
     r"Успение|Преображение|Воздвижение|Покров Пресвятой|Обрезание|Память святых отцов|Праздник|"
+    r"Память (?:[IVX]+ )?Вселенского Собора|Память освящения|"
     r"Происхождение|Положение (?:честн|ризы|пояса)|Перенесение (?:нерукотворного|честн)|Обновление|"
-    r"Неделя|Суббота|Собор Пресвятой|Собор Иоанна Предтечи|Собор Архистратига)",
+    r"Неделя|Суббота|Собор Пресвятой|Собор Иоанна Предтечи|Собор Архистратига|Воспоминание|Зачатие|Усекновение|"
+    r"Навечерие|Празднество (?!в )|Празднование|Торжество|(?:Первое|Третье)[^.]* обретение главы|"
+    r"Перенесение из \w+ в \w+ Нерукотвор|Равноап\. царицы Елены, обретение)",
 )
 ICON_RX = re.compile(r"\b[Ии]кон[аыуе]")
 SYNAXIS_RX = re.compile(r"^Собор|^Память всех|^преподобных отец|^святых отцов", re.I)
@@ -195,7 +198,8 @@ EPITHETS: dict[str, str] = {
     "sirskij": "of Syria", "kostromskoj": "of Kostroma", "vilenskij": "of Vilna", "eleckij": "of Yelets",
     "otrokovica": "", "peterburgskij": "of St Petersburg", "sankt-peterburgskij": "of St Petersburg",
     "efiopskij": "of Ethiopia", "frakijskij": "of Thrace", "kritskij": "of Crete", "kesarijskij": "of Caesarea", "upravda": "", "grecheskaja": "", "starorusskij": "of Staraya Russa",
-    "kitajskij": "of China", "ass": "of Assos",
+    "kitajskij": "of China", "ass": "of Assos", "aljaskinskij": "of Alaska", "gotfskij": "of Gothia",
+    "nitrijskij": "of Nitria", "persijanin": "the Persian", "rusi": "Russia", "rossii": "Russia", "milostivyj": "the Merciful",
 }
 
 
@@ -215,7 +219,8 @@ def english_name_from_slug(slug: str) -> str:
     # "evfrosinija-v-miru-feodulija" (in the world Theodulia), "golinduha-vo-svjatom-kreshhenii-marija"
     alt_at: set[int] = set()
     for intro in (["v", "miru"], ["vo", "svjatom", "kreshhenii"], ["v", "kreshhenii"], ["vo", "kreshhenii"],
-                  ["vo", "svjatom", "kreshchenii"], ["v", "kreshchenii"], ["vo", "kreshchenii"]):
+                  ["vo", "svjatom", "kreshchenii"], ["v", "kreshchenii"], ["vo", "kreshchenii"],
+                  ["v", "shime"], ["v", "sxime"], ["v", "inochestve"]):
         i = 0
         while i <= len(toks) - len(intro):
             if toks[i:i + len(intro)] == intro:
@@ -228,11 +233,31 @@ def english_name_from_slug(slug: str) -> str:
     multi = (slug or "").startswith("svv-")
     people: list[list[str]] = []
     prev_adj = False
+    joined = ""
     for i, t in enumerate(toks):
         is_adj = epithet(t) is not None or t.endswith(("skij", "ckij", "skaja", "ckaja", "skie", "skoj"))
         if i in alt_at and people:
             people[-1].append(f"({NAMES.get(t, _translit_slug_token(t))})")
             prev_adj = False
+            continue
+        if people and t == "i" and len(people[-1]) > 1:       # 'ioann-v-i-georgij', 'moskovskij-i-vseja-rusi': and
+            joined = "and " if i + 1 < len(toks) and not multi else ""
+            continue
+        if joined and people:                       # 'of Rostov and Suzdal', 'of Moscow and All Russia'
+            word = "All" if t == "vseja" else epithet(t)
+            word = _translit_slug_token(re.sub(r"(ij|ie|oj)$", "y", t)) if word is None else word
+            if word:
+                people[-1].append(joined + re.sub(r"^of ", "", word))
+            joined, prev_adj = "", is_adj
+            continue
+        if people and t in ("v", "vo") and i + 1 < len(toks) and (len(people[-1]) > 1 or t == "vo"):
+            people[-1].append("in")                 # (but 'grigorij-v-konstantinopolskij' is Gregory V)
+            continue
+        if people and t == "inye":
+            people.append(["others"])
+            continue
+        if people and re.fullmatch(r"[IVX]+", t):   # 'filipp-II-moskovskij'
+            people[-1].append(t)
             continue
         if not people:
             people.append([NAMES.get(t, _translit_slug_token(t))])
@@ -266,24 +291,26 @@ _TAGS = re.compile(r"<[^>]+>")
 _LAST_PAREN = re.compile(r"\(([^()]*)\)\s*(?:\(Груз\.\)|\(Серб\.\)|\(Болг\.\)|\(Рум\.\)|\(Греч\.\))?\s*$")
 
 
+_BC = re.compile(r"до\s*(?:Р\.?\s*Х|н\.?\s*э|Рождества)")
+
+
 def century_from_ru(text: str) -> int | None:
     m = _LAST_PAREN.search(text or "")
     if not m:
         return None
-    inner = m.group(1)
+    before = -1 if _BC.search(m.group(1)) else 1
+    inner = _BC.sub(" ", m.group(1)).translate({ord("Х"): "X", ord("І"): "I"})    # (Roman numerals in Cyrillic letters)
     inner = re.sub(r"ок\.|после|около|не ранее|не позднее|конец|начало|кон\.|нач\.", "", inner).strip()
     years = re.findall(r"\b(\d{2,4})\b", inner)
     if years:
         y = int(years[-1])
-        if 0 < y <= 2100:
-            if "до Р. Х." in inner or "до н. э." in inner:
-                y = -y
-            return year_to_century(y)
+        if 0 < y <= (2100 if before > 0 else 6000):
+            return year_to_century(before * y)
     romans = re.findall(r"\b([IVXL]{1,6})\b", inner)
     if romans:
         v = roman_to_int(romans[-1])
-        if v and v <= 21:
-            return v
+        if v and (v <= 21 or before < 0):
+            return before * v
     return None
 
 
@@ -292,7 +319,7 @@ def year_from_ru(text: str) -> int | None:
     if not m:
         return None
     ys = re.findall(r"\b(\d{3,4})\b", m.group(1))
-    if not ys or "до Р. Х." in m.group(1):
+    if not ys or _BC.search(m.group(1)):
         return None
     y = int(ys[-1])
     return y if 30 <= y <= 2100 else None
@@ -307,25 +334,29 @@ def parse_widget(presentations_html: str, imgs: list[str] | None = None) -> list
         if t and h:
             titles[h.group(1).rstrip("/").split("/")[-1]] = strip_stress(html.unescape(t.group(1))).strip()
     out = []
-    used: set[str] = set()
+    items = []
     for li in re.findall(r"<li[^>]*>(.*?)</li>", presentations_html or "", re.S):
-        h = _HREF.search(li)
-        href = h.group(1) if h else ""
-        slug = href.rstrip("/").split("/")[-1] if "azbyka.ru/days/" in href else ""
-        if slug.startswith("p-") or "#" in slug:
-            slug = ""
+        pages = [(h, h.rstrip("/").split("/")[-1]) for h in _HREF.findall(li) if "azbyka.ru/days/" in h]
+        href, slug = pages[0] if pages else ("", "")
+        if slug.startswith("p-") or "#" in slug:    # a greater day's line begins with the legend of the signs
+            href, slug = next((x for x in pages if x[1].startswith("sv")), ("", ""))
+        items.append((li, href, slug))
+    used = {slug for _li, _href, slug in items if slug}     # (a page a line links to is that line's)
+    for li, href, slug in items:
         text = strip_stress(html.unescape(_TAGS.sub("", li)))
         text = re.sub(r"\s+", " ", text).strip()
         if not text:
             continue
         if not slug:  # major feasts link to a legend page; recover the saint from the icon list
+            best = 0
             for sl, nom in titles.items():
                 first = nom.split()[0].strip(",") if nom else ""
                 if sl in used or not sl.startswith("sv") or len(first) < 4:
                     continue
                 if re.search(r"\b" + re.escape(first[:-1]), text):
-                    slug, href = sl, "https://azbyka.ru/days/" + sl
-                    break
+                    told = sum(w[:5] in text for w in re.findall(r"[А-ЯЁ][а-яё]{4,}", nom))    # Невский
+                    if told > best or not best:
+                        slug, href, best = sl, "https://azbyka.ru/days/" + sl, max(told, 1)
         if slug:
             used.add(slug)
         out.append({
@@ -351,15 +382,27 @@ def title_of(text: str) -> tuple[str, str | None, bool]:
     return ("", None, False)
 
 
+_SEVERAL = re.compile(r"(?i)(?:святителей|святых|преподобн(?:ых|омучеников)|(?:священно|ново)?мучеников|мучениц|исповедников|"
+                      r"бессребреников|праведных|пророков|апостолов)\b")
+
+
+# the days of the archangels: Mar 26 and Jul 13, Sep 6, Nov 8
+_ANGELS = re.compile(r"^(?:Собор|Воспоминание чуда) [Аа]рх(?:ангела|истратига) (Михаила|Гавриила)\b")
+
+
 def kind_of(entry: dict) -> str:
     t = entry["ru"]
+    if _ANGELS.match(t):
+        return "angel"
     if ICON_RX.search(t) or entry.get("slug", "").startswith("ikona"):
         return "icon"
     if FEAST_RX.search(t) and not re.search(r"\b(мощей|Преставление)\b", t):
         return "feast"
+    if re.match(r"Собор\b[^(]*\bПредтечи\b", t):
+        return "saint"                              # the day after Theophany is John the Baptist's own
     _, _, plural = title_of(t)
     bare = re.sub(r"\([^)]*\)|от 70-ти|от 70", "", t)
-    if plural or SYNAXIS_RX.search(t) or re.search(r"\b\d{2,}\b", bare):
+    if plural or SYNAXIS_RX.search(t) or _SEVERAL.match(t) or re.search(r"\b\d{2,}\b", bare):
         return "group"
     if entry.get("slug", "").startswith("svv-") or re.search(r"\bи с ним(и)?\b", t):
         return "group"
@@ -436,9 +479,13 @@ def offline_english(entry: dict, kind: str) -> str:
         return f"Icon of the Mother of God “{names[0]}”" if names else "Icon of the Mother of God"
     if kind == "feast":
         return _feast_english(t)
+    if kind == "angel":
+        return ("Synaxis of the Archangel Gabriel" if _ANGELS.match(t).group(1) == "Гавриила" else
+                "Synaxis of the Archangel Michael and the Other Bodiless Powers" if t.startswith("Собор") else
+                "Miracle of the Archangel Michael at Colossae")
     title, _, _ = title_of(t)
     slug = entry.get("slug", "")
-    occasion = re.match(r"(Перенесение мощей|(?:второе |первое )?[Оо]бретение мощей|Преставление)", t)
+    occasion = re.match(r"(Перенесение (?:из \w+ в \w+ )?мощей|(?:второе |первое )?[Оо]бретение мощей|Преставление)", t)
     if kind == "group" or not slug or slug.startswith("svv-") or occasion or not title:
         return ru_text_english(t)
     name = english_name_from_slug(slug)
@@ -462,18 +509,62 @@ def offline_english(entry: dict, kind: str) -> str:
     return out
 
 
+# the days of events that the words below would garble
+_EVENTS_EN = [
+    ("Собор Пресвятой Богородицы", "Synaxis of the Theotokos"),
+    ("Рождество честного", "Nativity of St John the Baptist"), ("Зачатие честного", "Conception of St John the Baptist"),
+    ("Усекновение главы", "Beheading of St John the Baptist"),
+    ("Первое (IV) и второе", "First and Second Finding of the Head of St John the Baptist"),
+    ("Третье обретение главы", "Third Finding of the Head of St John the Baptist"),
+    ("Зачатие прав. Анною", "Conception of the Theotokos by St Anna"),
+    ("Рождество Пресвятой Владычицы", "Nativity of the Theotokos"),
+    ("Рождество Господа", "Nativity of Christ"), ("Навечерие Рождества", "Eve of the Nativity of Christ"),
+    ("Навечерие Богоявления", "Eve of Theophany"),
+    ("Воспоминание VI Вселенского", "Commemoration of the Sixth Ecumenical Council"),
+    ("Воспоминание III Вселенского", "Commemoration of the Third Ecumenical Council"),
+    ("Воспоминание явления на небе Креста", "Appearance of the Sign of the Cross over Jerusalem"),
+    ("Воспоминание чуда вмц. Евфимии", "Miracle of Great-martyr Euphemia at the Council of Chalcedon"),
+    ("Воспоминание чуда вмц. Златы", "Miracle of Great-martyr Zlata (Chrysa) at Skopje"),
+    ("Воспоминание землетрясения", "Commemoration of the Earthquake at Constantinople"),
+    ("Празднество Всемилостивому Спасу", "Feast of the All-Merciful Saviour and the Theotokos"),
+    ("Нерукотворенного Образа", "Translation of the Image Not Made by Hands to Constantinople"),
+    ("Торжество Пресвятой Богородицы", "Triumph of the Theotokos (the Port Arthur icon)"),
+    ("Хитона Господня", "Feast of the Robe of the Lord and the Life-Giving Pillar"),
+    ("Сретение Господа", "Meeting of the Lord"), ("Благовещение Пресвятой", "Annunciation of the Theotokos"),
+    ("Преображение Господа", "Transfiguration of the Lord"), ("Успение Пресвятой Владычицы", "Dormition of the Theotokos"),
+    ("Воздвижение Честного", "Exaltation of the Cross"), ("Покров Пресвятой", "Protection of the Theotokos"),
+    ("Введение (Вход) во Храм", "Entry of the Theotokos into the Temple"),
+    ("Успение праведной Анны", "Dormition of Righteous Anna, mother of the Theotokos"),
+    ("отцов семи Вселенских", "Fathers of the Seven Ecumenical Councils"),
+    ("Память I Вселенского", "Commemoration of the First Ecumenical Council"),
+    ("Память II Вселенского", "Commemoration of the Second Ecumenical Council"),
+    ("отцов IV Вселенского", "Fathers of the Fourth Ecumenical Council"),
+    ("Память V Вселенского", "Commemoration of the Fifth Ecumenical Council"),
+    ("отцов VII Вселенского", "Fathers of the Seventh Ecumenical Council"),
+    ("ризы Пресвятой Богородицы во Влахерне", "Placing of the Robe of the Theotokos at Blachernae"),
+    ("ризы Господа нашего Иисуса Христа в Москве", "Placing of the Robe of the Lord at Moscow"),
+    ("пояса Пресвятой Богородицы", "Placing of the Belt of the Theotokos"),
+    ("освящения храма Воскресения Христова", "Dedication of the Church of the Resurrection at Jerusalem"),
+    ("храма вмч. Георгия в Лидде", "Dedication of the Church of Great-martyr George at Lydda"),
+    ("Равноап. царицы Елены, обретение", "Finding of the Precious Cross by St Helen"),
+]
 _FEASTS_EN = [
     ("Предпразднство", "Forefeast of"), ("Попразднство", "Afterfeast of"), ("Отдание", "Leavetaking of"),
     ("Богоявления", "Theophany"), ("Рождества Христова", "the Nativity of Christ"),
     ("Рождества Пресвятой Богородицы", "the Nativity of the Theotokos"), ("Введения", "the Entry of the Theotokos"),
     ("Сретения", "the Meeting of the Lord"), ("Благовещения", "the Annunciation"), ("Успения", "the Dormition"),
     ("Преображения", "the Transfiguration"), ("Воздвижения", "the Exaltation of the Cross"),
+    ("Пасхи", "Pascha"), ("Преполовения", "Mid-Pentecost"), ("Вознесения", "the Ascension"),
+    ("праздника Пятидесятницы", "Pentecost"), ("Изнесения Честных Древ", "the Procession of the Cross"),
     ("Покрова", "the Protection of the Theotokos"), ("Память святых отцов шести Вселенских Соборов",
                                                    "Fathers of the Six Ecumenical Councils"),
 ]
 
 
 def _feast_english(t: str) -> str:
+    for ru, en in _EVENTS_EN:
+        if ru in t:
+            return en
     out = []
     for ru, en in _FEASTS_EN:
         if ru in t:
@@ -564,16 +655,24 @@ def _disciples(m: re.Match) -> str:
 
 
 _PHRASES = [
+    (r",?\s+от Ирода в Вифлееме убиенных", " slain by Herod at Bethlehem"), (r"(?i)младенцев\b", "Infants"),
     (r"Собор вселенских учителей и святителей", "Synaxis of the Ecumenical Teachers and Hierarchs:"),
+    (r"(?i)\bславных и всехвальных первоверховных апостолов\b", "Glorious and All-praised Leaders of the Apostles,"),
+    (r"\bПророка, Предтечи и Крестителя Господня Иоанна\b", "the Prophet, Forerunner and Baptist of the Lord John"),
+    (r"(?i)\bбессребреников\b", "Unmercenaries"), (r"^[Сс]вятителей\b", "Hierarchs"), (r"^Преподобной\b", "Venerable"),
+    (r"^Блаженной\b", "Blessed"), (r"^Мироносицы\b", "Myrrh-bearer"), (r"^Девяти мучеников\b", "Nine Martyrs"),
+    (r"^Праведных Богоотец\b", "Righteous Ancestors of God"),
     (r"(?i)преподобных отец", "Venerable Fathers"), (r"убиенных|избиенных", "slain"),
-    (r"в Синае и Раифе", "at Sinai and Raithu"), (r"Мир Ликийских", "of Myra in Lycia"),
+    (r"в Синае и Раифе", "at Sinai and Raithu"), (r"\bв Малой Азии\b", "in Asia Minor"), (r"Мир Ликийских", "of Myra in Lycia"),
     (r"(?i)правоверного", ""), (r"(?i)святых отцов", "Holy Fathers"),
     (r"и иже с (?:ними|нею|ним)\b:?", "and those with them:"), (r"(?i)сотника", "the Centurion"),
     (r"\bи иных (\d+)(?:-(?:ти|ми|х|и))?(?=\s+[а-яё])", r"and \1 other"),
     (r"\bи иных (\d+)(?:-(?:ти|ми|х|и))?", r"and \1 others"), (r"\bи иных\b", "and others"),
     (r"при Юлиане Отступнике", "under Julian the Apostate"), (r"\bбрата Господня\b", "brother of the Lord"),
     (r"\bв церкви сожж[её]нн?ых\b", "burned in their church"),
+    (r"^Апостола и евангелиста\b", "Apostle and Evangelist"), (r"^Апостола\b", "Apostle"),
     (r"\bапостола и евангелиста\b", "the Apostle and Evangelist"),
+    (r"\b([IVX]+) Вселенского Собора\b", r"the \1 Ecumenical Council"),
     (r"\bи ин\.\s*(\d+)", r"and \1 other"),
     (r"(?i)\bсвв?\.\s+отц[оеё]в семи [Вв]селенских [Сс]оборов", "Holy Fathers of the Seven Ecumenical Councils"),
     (r"Свв?\.\s+Царственных\s+(?:мчч|страстотерпцев)\.?", "Holy Royal Martyrs"),
@@ -586,10 +685,11 @@ _PHRASES = [
     (r"\(Бли?ж(?:н)?\.\s*пещ\.\)", "in the Near Caves"), (r"\(Дал(?:ьн)?\.\s*пещ\.\)", "in the Far Caves"),
     (r"\bБолг\.", "of Bulgaria"), (r"\bСерб\.", "of Serbia"), (r"\bГруз\.", "of Georgia"),
     (r"\bРум(?:ын)?\.", "of Romania"), (r"\bГреч\.", "of Greece"), (r"\bФранц\.", "of France"),
-    (r"(?:[Вв]торое |[Пп]ервое )?[Пп]еренесение мощей", "Translation of the Relics of"),
+    (r"(?:[Вв]торое |[Пп]ервое )?[Пп]еренесение (?:из \w+ в \w+ )?мощей", "Translation of the Relics of"),
     (r"(?:[Вв]торое |[Пп]ервое )?[Оо]бретение мощей", "Uncovering of the Relics of"),
     (r"Преставление", "Repose of"), (r"^Память", "Commemoration of"), (r"^Собор", "Synaxis of"),
     (r"в Ближних пещерах", "in the Near Caves"), (r"в Дальних пещерах", "in the Far Caves"),
+    (r"(?i)\b(?:7-ми|семи) отроков (?:из Ефеса|Эфесских)", "Seven Youths of Ephesus"),
     (r"от 70-ти|от 70", "of the Seventy"), (r"и с ними", "and with them"), (r"и с ним", "and with him"),
     (r"\b(брата|сестры|дщери) (его|ее|её|ея|их)\b", _kin),
     (r"\bапостола от 12-ти\b", "Apostle"),
@@ -627,6 +727,9 @@ def _dropped_note(inner: str) -> bool:
 _OCCASION_NOTE = re.compile(r"^(.+?)\s*\(((?:второе |первое )?обретение мощей|перенесение мощей)\)")
 
 
+_HONORIFICS = {english for english, _g, _p in TITLES.values()}
+
+
 def ru_text_english(text: str) -> str:
     """Word-by-word English rendering of a Russian commemoration title."""
     t = strip_stress(text)
@@ -650,6 +753,8 @@ def ru_text_english(text: str) -> str:
             out.append("in")
         elif low in ("его", "ее", "её", "их", "ним", "ними", "с", "со", "же", "др.", "праздника"):
             continue
+        elif low.startswith("дамаскин") and (not out or out[-1] in _HONORIFICS):
+            out.append("Damascene")                 # a man's name; 'of Damascus' after another
         elif epithet(cyr_slug(denom(tok.rstrip(".")))):
             out.append(epithet(cyr_slug(denom(tok.rstrip(".")))))
         elif tok[0].isupper():

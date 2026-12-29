@@ -102,6 +102,32 @@ SOURCES = [
         "probe": "https://orthodoxwiki.org/api.php?action=query&meta=siteinfo&format=json",
     },
     {
+        "id": "cow",
+        "name": "Cloud of Witnesses",
+        "url": "https://orthodoxsaintfinder.com/ (nothing is downloaded)",
+        "lang": "English",
+        "key": "None",
+        "provides": "Saints that no calendar above lists, each with a few lines on the life: the Old Testament "
+                    "figures kept on the Sunday of the Holy Forefathers, Desert Fathers, and saints and New "
+                    "Martyrs of the Balkans and Asia Minor",
+        "terms": "CC0 public domain data, by Thomas Krug and contributors; credited and linked on every page that "
+                 "uses it",
+        "probe": "",
+        "status": "comes with saintd",
+    },
+    {
+        "id": "hagioi",
+        "name": "hagioi",
+        "url": "https://hagioi.app/en/ (nothing is downloaded)",
+        "lang": "English",
+        "key": "None",
+        "provides": "Saints that no calendar above lists, each with a few lines on the life: mostly local saints and "
+                    "New Martyrs of Greece",
+        "terms": "MIT licence, © 2025 Theodoros Kyriakidis; credited and linked on every page that uses it",
+        "probe": "",
+        "status": "comes with saintd",
+    },
+    {
         "id": "commons",
         "name": "Icons",
         "url": "https://upload.wikimedia.org/ \u00b7 azbyka.ru \u00b7 commons.orthodoxwiki.org \u00b7 "

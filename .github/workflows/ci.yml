@@ -381,6 +381,7 @@ jobs:
           from PIL import features
 
           import saintd
+          from saintd.addenda import HAGIOI_LICENCE
           from saintd.credits import CREDITS
 
           RULE = "=" * 78
@@ -513,6 +514,8 @@ jobs:
           for name, text in licence_files(own):
               out.append(clean(text))
           out.append("\n" + clean(plain(CREDITS)))
+          out.append("\n--- hagioi " + "-" * 60 + "\nSource of some of the saints and their short lives: "
+                     "https://github.com/thekyria/hagioi\n\n" + clean(HAGIOI_LICENCE))
 
           out.append(heading(f"2. Python {python_version} (Python Software Foundation)"))
           out.append("Source: https://www.python.org/downloads/source/\n\n")
@@ -553,7 +556,8 @@ jobs:
           must = ["Copyright (c) 2026 BravoDeltaThr33", "PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2",
                   "Licenses and Acknowledgements for Incorporated Software", "expat", "libmpdec", "zlib",
                   "FreeType Team", "Independent JPEG Group", "Bitstream", "Bootloader Exception", "Mozilla Public License",
-                  "--- textual ", "--- rich ", "--- httpx ", "--- pillow ", "--- certifi ", "Orthocal", "Wikimedia Commons"]
+                  "--- textual ", "--- rich ", "--- httpx ", "--- pillow ", "--- certifi ", "Orthocal", "Wikimedia Commons",
+                  "Copyright (c) 2025 Theodoros Kyriakidis", "Cloud of Witnesses"]
           if sys.platform == "win32":
               must += ["Microsoft Distributable Code", "Tcl", "OpenSSL"]
           missing = [m for m in must if m.lower() not in notices.lower()]

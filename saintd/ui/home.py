@@ -202,7 +202,7 @@ class HomePane(VerticalScroll):
         head.append(f"{WEEKDAYS[day.weekday()]}, {day.day} {MONTHS[day.month - 1]}", style="bold")
         if cal == "old":
             head.append(f"  {g['sep']}  church date {cd} {MONTHS[cm - 1]}", style="dim")
-        saints = ctx.db.saints_on(cm, cd)
+        saints = ctx.db.saints_on(cm, cd, moves=paschalion.moving_on(day, cal))
         if saints:
             head.append(f"  {g['sep']}  {len(saints)} commemorated", style="dim")
         set_content(self.query_one("#day-head", Static), head, layout=False)
@@ -276,7 +276,10 @@ class HomePane(VerticalScroll):
                 m = marks.get(s["id"], set())
                 tail = (g["life"] if "life" in m else " ") + (g["hymn"] if "hymns" in m else "")
                 place = s["country"] if s["country"] and s["country"] != "Unknown" else ""
-                cent = f"{short_century(s['century'])} c." if s["century"] is not None else ""
+                cent = ""
+                if s["century"] is not None:
+                    cent = short_century(s["century"], cols["cent"] - 1) if s["century"] < 0 \
+                        else f"{short_century(s['century'])} c."
                 cells = [Text(g["saved"] if s["id"] in favs else g["item"], style="bold"), Text(s["name"]),
                          Text(cent, style="dim"), Text(place, style="dim italic"), Text(tail, style="dim")]
                 opts.append(Option(self._row(cells, width, cols), id=str(s["id"])))
@@ -602,6 +605,8 @@ class HomePane(VerticalScroll):
         if info["feasts"]:
             (m, d), label = info["feasts"][0]
             facts.append((g["cross"], "Feast", f"{MONTH_ABBR[m - 1]} {d}" + (f" ({label.lower()})" if label else "")))
+        elif info["moves"]:
+            facts.append((g["cross"], "Feast", info["moves"]["title"]))
         if info["lived"]:
             facts.append((g["dot"], "Lived", info["lived"]))
         if info["where"]:

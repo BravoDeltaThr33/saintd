@@ -49,6 +49,8 @@ def facts_sentence(info: dict) -> str:
         for (m, d), label in info["feasts"][:3]:
             days.append(f"{MONTHS[m - 1]} {ordinal(d)}" + (f" ({label.lower()})" if label else ""))
         out.append("Commemorated on " + join_and(days) + ".")
+    elif info.get("moves"):
+        out.append(f"Commemorated on {info['moves']['name']}.")
     lived = info.get("lived") or ""
     if lived:
         first, _, cent = lived.partition(" · ")

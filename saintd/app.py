@@ -185,9 +185,10 @@ class SaintDirectoryApp(App):
                         timeout=5)
             self.start_build()
         elif self.ctx.db.meta("build_version") != BUILD_VERSION:
-            # a newer saintd knows more sources: bring the directory up to date (linked data is kept)
-            self.notify("Adding saints from the new sources… you can keep using the app meanwhile.",
-                        title="Updating the directory", timeout=6)
+            # a newer saintd knows more saints, or files them better: bring the directory up to date (saved
+            # saints and linked data are kept)
+            self.notify("This version tells more saints apart and adds some that were missing. You can keep using "
+                        "the app meanwhile.", title="Updating the directory", timeout=8)
             self.start_build()
         elif self.ctx.cfg["auto_enrich"] and self.ctx.cfg["use_wikimedia"]:
             self.start_enrich()

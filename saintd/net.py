@@ -22,6 +22,8 @@ class Cancelled(Exception):
     """The operation was cancelled by the user."""
 
 
+FOREVER = float("inf")
+
 # minimum seconds between requests, per host
 DEFAULT_INTERVALS = {
     "orthocal.info": 0.34,
@@ -64,6 +66,8 @@ class Http:
         self.stop = threading.Event()
         self.on_wait: Callable[[str, float], None] | None = None   # (host, seconds) notifications
         self.requests = 0
+        self.kept_will_do = False   # see rely_on_kept
+        self._down: set[str] = set()
 
     # ------------------------------------------------------------ config
     def set_identity(self, contact: str) -> None:
@@ -79,6 +83,12 @@ class Http:
             ua = f"saintd/{__version__} (Saint Directory terminal app; no contact set) {lib}"
         self.client.headers["User-Agent"] = ua
         self.set_wiki_rps(self.wiki_rate())
+
+    def rely_on_kept(self, on: bool) -> None:
+        """For a while, take the kept answer of a site that fails, however old, and ask a site that
+        does not answer only once."""
+        self.kept_will_do = on
+        self._down.clear()
 
     def wiki_rate(self) -> float:
         """Requests per second we allow ourselves against Wikimedia."""
@@ -159,6 +169,8 @@ class Http:
                     Http._fg_waiting[host] = max(0, Http._fg_waiting.get(host, 1) - 1)
 
     def _request(self, method, url, host, params, json_body, timeout, retries, headers) -> httpx.Response:
+        if self.kept_will_do and host in self._down:
+            raise NetError(f"{host} does not answer")
         attempt = 0
         while True:
             if self.stop.is_set():
@@ -197,6 +209,7 @@ class Http:
                 self._good(host)
                 return r
             if attempt >= min(retries, 2):
+                self._down.add(host)
                 raise NetError(err)
             self._sleep(2.0 * (2 ** attempt))
             attempt += 1
@@ -211,7 +224,13 @@ class Http:
                     return json.loads(hit)
                 except ValueError:
                     pass
-        r = self.request("GET", url, params=params, timeout=timeout, retries=retries)
+        try:
+            r = self.request("GET", url, params=params, timeout=timeout, retries=retries)
+        except NetError:
+            data = self.peek_json(url, params, ttl=FOREVER) if ttl and self.kept_will_do else None
+            if data is None:
+                raise
+            return data
         try:
             data = r.json()
         except ValueError as e:

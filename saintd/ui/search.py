@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import datetime as dt
+
 from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
@@ -10,6 +12,7 @@ from textual.containers import Grid, Horizontal, Vertical
 from textual.widgets import Button, DataTable, Input, Label, Select, Static, Switch
 
 from .. import narration as N
+from .. import paschalion
 from ..db import LIFE_SOURCES, hymns_of
 from ..graphics import SaintIcon
 from ..heuristics import CATEGORIES, century_label
@@ -163,9 +166,13 @@ class SearchPane(LazyPage, Vertical):
     def _filters(self) -> dict:
         def v(sid):
             return self.query_one(sid, Select).selection
+        month, day = v("#f-month"), v("#f-day")
         return {
             "text": self.query_one("#q", Input).value,
-            "month": v("#f-month"), "day": v("#f-day"), "gender": v("#f-gender"),
+            "month": month, "day": day,         # (a feast that moves is found by its date this year)
+            "moves": paschalion.moving_in(dt.date.today().year, month, day, self.app.ctx.cfg["calendar"])
+            if month or day else [],
+            "gender": v("#f-gender"),
             "country": v("#f-country"), "century": v("#f-century"), "category": v("#f-cat"),
             "include_other": self.query_one("#f-other", Switch).value,
             "saved_only": self.query_one("#f-saved", Switch).value,
@@ -244,7 +251,8 @@ class SearchPane(LazyPage, Vertical):
             # one row a saint: a long name ends in "…" and keeps its marks
             name = Text(_fit(r["name"], widths.get("name", 0) - len(marks.plain)))
             name.append_text(marks)
-            cells = {"feast": fmt_feast(r.get("first_feast")), "century": short_century(r["century"]),
+            cells = {"feast": fmt_feast(r.get("first_feast")) or ("moves" if r["moves"] else ""),
+                     "century": short_century(r["century"], widths.get("century", 0)),
                      "gender": r["gender"], "country": _fit(r["country"], widths.get("country", 0)),
                      "kind": _fit(kind, widths.get("kind", 0))}
             t.add_row(name, *[cells[k] for k in getattr(self, "_col_keys", ["feast", "century", "country"])],
@@ -409,6 +417,10 @@ class SearchPane(LazyPage, Vertical):
             t.append(f"\n{g['cross']} ", style="bold")
             t.append("Feast ", style="bold dim")
             t.append(" · ".join(days))
+        elif info["moves"]:
+            t.append(f"\n{g['cross']} ", style="bold")
+            t.append("Feast ", style="bold dim")
+            t.append(info["moves"]["title"])
         for k, v in (("Lived", info["lived"]), ("From ", info["where"]), ("Kind ", ", ".join(info["kinds"][:2]))):
             if v:
                 t.append(f"\n{g['dot']} ", style="bold")

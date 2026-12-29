@@ -16,6 +16,7 @@ from .net import Http
 API = "https://orthodoxwiki.org/api.php"
 SITE = "https://orthodoxwiki.org/"
 DAY = 86400
+DISAMBIGUATION = 'id="disambig"'            # on a page that only lists the articles of a name
 
 SKIP = {"external links", "external link", "source", "sources", "bibliography", "references", "notes", "see also",
         "children", "icons", "gallery", "further reading", "footnotes", "succession", "preceded by", "links"}
@@ -83,7 +84,7 @@ def fetch_article(http: Http, title: str, *, ttl: float | None = 30 * DAY) -> tu
                          ttl=ttl, timeout=30)
     p = (data or {}).get("parse") or {}
     html = p.get("text") or ""
-    if not html:
+    if not html or DISAMBIGUATION in html:
         return None
     img = ""
     m = re.search(r'<img[^>]+src="(https://commons\.orthodoxwiki\.org/images/[^"]+)"', html)

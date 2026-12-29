@@ -27,7 +27,11 @@ owners and are shown under each source's terms.
   when the calendars have no Life, and icons. © its author.
 - **OrthodoxWiki**: the History when Wikipedia has none, and icons. Text GFDL / CC BY-SA 2.5; pictures as given
   for each file.
-- **Wikidata**: facts, pictures and links, and the saints no calendar lists. CC0.
+- **Wikidata**: facts, pictures and links, and saints no calendar lists. CC0.
+- **Cloud of Witnesses** (Thomas Krug and contributors): saints no calendar lists, among them the Old Testament
+  figures of the Sunday of the Holy Forefathers, and their short lives. CC0.
+- **hagioi** (© 2025 Theodoros Kyriakidis, MIT licence): saints no calendar lists, mostly local saints of Greece,
+  and their short lives.
 - **Wikimedia Commons**: icons, each under the licence given for its file.
 
 Each saint's page lists the sources of what it shows, with their licences and links, and names the source of its

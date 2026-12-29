@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass, field
 
 from . import heuristics as H
+from .match import people_in, without_kin
 from .text import fold
 
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
@@ -38,6 +39,7 @@ class Entry:
     link: str = ""          # Wikipedia article about this saint, if linked
     major: bool = False     # printed in bold on the page
     foreign: tuple[str, str] | None = None   # (language, title) of a non-English article
+    members: list[str] = field(default_factory=list)    # the indented list under it: who was with them
 
     @property
     def title(self) -> str:
@@ -314,6 +316,9 @@ def split_head(text: str) -> str:
     if head != parts[0]:
         return head.strip(" .;:")
     for p in parts[1:4]:
+        if re.match(r"and all-(?:praised|laudable)\b", p, re.I):
+            head = f"{head}, {p}"                   # 'the Holy, Glorious, and All-Praised Twelve Apostles'
+            continue
         if not p[0].isupper() or re.match(r"(?:The|He|She|They|It|Who|Born|Called|One|A|An|In|At|On)\b", p):
             break
         if len(head) + len(p) > 140:
@@ -333,20 +338,25 @@ _YEAR = re.compile(r"\((?:[^()]*?)(?:\d{2,4}|\d+(?:st|nd|rd|th) c(?:entury|\.)?)
 
 
 def year_part(text: str) -> str:
-    """The last parenthetical holding a date, e.g. 'c. 526' or '4th century'."""
+    """The last parenthetical holding a date, e.g. 'c. 526' or '4th century', of the first saint a line
+    names: '430' for 'Saint Augustine, Bishop of Hippo (430), and his mother St. Monica (387)'."""
     found = ""
     for m in _YEAR.finditer(text):
         inner = m.group(0)[1:-1].strip()
         if re.search(r"\b(see also|OS|NS|O\.S\.|N\.S\.)\b", inner):
             continue
         found = inner
+        other = re.match(r",? (?:and|with) ([^,;(]+)", text[m.end():])
+        if other and (people_in(other.group(1)) or re.match(r"(?:his|her|their|the) ", other.group(1))):
+            break
     return found
 
 
 def choose_link(head: str, links: list[tuple[str, str]]) -> str:
-    """The link that names the saint: inside the name part, not a title or a
-    place, and containing the saint's first name."""
-    cand = [(t, lab) for t, lab in links if lab and lab in head and not _is_generic(t, lab)]
+    """The link that names the saint: inside the name part, not a title, a place or a relative
+    ('Caesaria, the sister of Caesarius of Arles'), and containing the saint's first name."""
+    own = len(without_kin(head))
+    cand = [(t, lab) for t, lab in links if lab and -1 < head.find(lab) < own and not _is_generic(t, lab)]
     if not cand:
         return ""
     core = H.core_name(head)
@@ -386,10 +396,38 @@ def _lift_notes(text: str) -> tuple[str, list[str]]:
 _PLACEHOLDER = re.compile(r"\x00(\d+)\x00")
 
 
+# what stands before the name or the word that tells what it is, between commas: 'Uncovering of the relics (1539),
+# in Pereyaslavl-Zalessky, of St. Andrew', 'The Shestokhovsk ("Hearth"), or Sheltomezhsk, Icon of the Mother of God'
+_ASIDE = re.compile(r"(?i)^((?:uncovering|translation|finding|opening|transfer) of the relics(?: \([^()]*\))?), in [^,]+, (?=of )|"
+                    r"^(the [^,]+), or [^,]+, (?=icon of )")
+
+
+def head_and_year(txt: str) -> tuple[str, str]:
+    """An entry's plain text -> its name part and its date ('' when it has none)."""
+    txt = _ASIDE.sub(lambda m: f"{m[1] or m[2]} ", txt)
+    head_src = re.sub(r"\s*\((?:[^()]*?)(?:\d{2,4}|\d+(?:st|nd|rd|th) c(?:entury|\.)?)[^()]*\)", "", txt)
+    return split_head(head_src), year_part(txt)
+
+
+def title_of(txt: str) -> str:
+    """The name and the date of an entry, from its plain text."""
+    head, year = head_and_year(txt)
+    return f"{head} ({year})" if year else head
+
+
+_SUB_LINE = re.compile(r"^:+(\**)\s*(.*)$")
+_LEAP_DAY = re.compile(r"^:+\s*'*Commemorated on February 29\b")       # listed on that day's own page
+
+
+BELOW = " — "           # joins an entry's text and the lines of the list under it
+
+
 def parse_page(wikitext: str) -> list[Entry]:
     out: list[Entry] = []
     section: str | None = None
     started = False
+    above: Entry | None = None          # the entry an indented line belongs to
+    leap = False
     text = re.sub(r"<!--.*?-->", "", wikitext or "", flags=re.S)
     text, all_notes = _lift_notes(text)
     text = _REF_PAIR.sub("", text)
@@ -404,21 +442,31 @@ def parse_page(wikitext: str) -> list[Entry]:
                 section = kind
             elif section is not None and kind not in ("saints",):
                 section = kind
-            started = True
+            started, above, leap = True, None, False
             continue
         if not started or section is None:
             continue
+        sub = _SUB_LINE.match(line)
+        if sub:                         # ':* Hieromartyr Abdechalas': of those told of above
+            leap = leap or bool(_LEAP_DAY.match(line))
+            who = plain(_PLACEHOLDER.sub("", sub.group(2))).strip(" ;,.\u2013\u2014-")
+            if leap or not re.search(r"[A-Za-z]{3}", who) or who == "(none)":
+                continue
+            if above is not None:
+                above.members.append(who)
+                continue
+            line = f"* {sub.group(2)}"  # a list that only looks indented
         bm = re.match(r"^(\*+)\s*(.*)$", line)
         if not bm:
             continue
-        body = bm.group(2)
+        body, leap = bm.group(2), False
         notes = [all_notes[int(n)] for n in _PLACEHOLDER.findall(body)]
         body = _PLACEHOLDER.sub("", body)
         if (len(bm.group(1)) > 1 or body.startswith(":")) and out:
             # a sub-bullet lists members or details of the entry above
             extra = plain(body.lstrip(":"))
             if extra:
-                out[-1].text += " — " + extra
+                out[-1].text += BELOW + extra
             out[-1].notes.extend(n for n in (plain(x) for x in notes) if n)
             continue
         major = body.lstrip().startswith("'''")
@@ -426,9 +474,7 @@ def parse_page(wikitext: str) -> list[Entry]:
         txt = plain(body)
         if not txt or len(txt) < 3:
             continue
-        yr = year_part(txt)
-        head_src = re.sub(r"\s*\((?:[^()]*?)(?:\d{2,4}|\d+(?:st|nd|rd|th) c(?:entury|\.)?)[^()]*\)", "", txt)
-        head = split_head(head_src)
+        head, yr = head_and_year(txt)
         if not head:
             continue
         clean_notes = [n for n in (plain(n) for n in notes) if n]
@@ -437,8 +483,9 @@ def parse_page(wikitext: str) -> list[Entry]:
             if name and name in head:
                 foreign = (lang, ftitle)
                 break
-        out.append(Entry(section=section, head=head, year=yr, text=txt.rstrip(" ."), notes=clean_notes,
-                         link=choose_link(head, links), major=major, foreign=foreign))
+        above = Entry(section=section, head=head, year=yr, text=txt.rstrip(" ."), notes=clean_notes,
+                      link=choose_link(head, links), major=major, foreign=foreign)
+        out.append(above)
     return out
 
 

@@ -39,6 +39,7 @@ SOURCE_SWITCHES = (
     ("use_wikical", "Include Wikipedia's Orthodox calendar (366 Great Synaxaristes day pages)"),
     ("use_wikimedia", "Use Wikidata facts and Wikipedia articles"),
     ("use_wikidata_saints", "Add the Orthodox saints with a feast day that only Wikidata lists"),
+    ("use_collections", "Add the saints that only Cloud of Witnesses or hagioi have (they come with saintd)"),
     ("auto_enrich", "Keep linking saints to Wikidata in the background"),
     ("translate_articles", "Translate non-English Wikipedia articles when no English one exists"),
     ("use_htc", "Read lives, troparia and kontakia from the Holy Trinity Orthodox Calendar"),
@@ -176,7 +177,7 @@ class SettingsPane(LazyPage, VerticalScroll):
         calp.compose_add_child(_radio("cal-set", [("New Calendar (Revised Julian)", cfg["calendar"] != "old", "cal-new"),
                                                   ("Old Calendar (Julian, 13 days later)", cfg["calendar"] == "old",
                                                    "cal-old")], inline=True))
-        calp.compose_add_child(Static("Feast days are church dates. On the Old Calendar each one falls 13 days later "
+        calp.compose_add_child(Static("Feast days are church dates. On the Old Calendar each fixed one falls 13 days later "
                                       "on the civil calendar; Home and Focus show both.", classes="hint"))
         yield calp
         # ------------------------------------------------------- sources
@@ -186,8 +187,8 @@ class SettingsPane(LazyPage, VerticalScroll):
             row.compose_add_child(Switch(value=bool(cfg[key]), id=f"sw-{key}", classes="mini"))
             row.compose_add_child(Label(text, classes="sw-label"))
             src.compose_add_child(row)
-        src.compose_add_child(Static("A calendar switch takes effect at the next Build / update, a life or text "
-                                     "switch the next time you open a saint. What a source has already added "
+        src.compose_add_child(Static("A switch that adds saints takes effect at the next Build / update, a life or "
+                                     "text switch the next time you open a saint. What a source has already added "
                                      "stays until the directory is rebuilt (saintd --rebuild).", classes="hint"))
         yield src
         # ------------------------------------------------------- translation
@@ -579,8 +580,9 @@ class SettingsPane(LazyPage, VerticalScroll):
                        "ispovednik": cfg["use_ispovednik"] or cfg["use_ispovednik_texts"],
                        "mystagogy": cfg["use_mystagogy"], "htc": cfg["use_htc"],
                        "orthodoxwiki": cfg["use_orthodoxwiki"], "commons": cfg["show_icons"],
+                       "cow": cfg["use_collections"], "hagioi": cfg["use_collections"],
                        "wikipedia": cfg["use_wikimedia"], "translator": cfg["translator"] != "off"}.get(s["id"], True)
-            st = self._status.get(s["id"], "not tested" if enabled else "turned off")
+            st = self._status.get(s["id"], s.get("status", "not tested") if enabled else "turned off")
             t = Text()
             t.append(f"{g['dot']} {name.upper()}", style="bold")
             t.append(f"   [{st}]\n", style="italic")

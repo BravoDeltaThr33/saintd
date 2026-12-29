@@ -199,9 +199,11 @@ def short_name(s: dict) -> str:
     return first[:14]
 
 
-def short_century(c) -> str:
+def short_century(c, width: int = 0) -> str:
+    """'9th', '17th BC', or '17 BC' in a column too narrow for that."""
     if c is None:
         return "?"
     n = abs(int(c))
     suf = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-    return f"{n}{suf}" + (" BC" if c < 0 else "")
+    label = f"{n}{suf}" + (" BC" if c < 0 else "")
+    return f"{n} BC" if c < 0 and 0 < width < len(label) else label

@@ -25,6 +25,22 @@ def fold(s: str) -> str:
     return s.lower()
 
 
+_PLAIN = {"ž": "zh", "š": "sh", "č": "ch", "ć": "ch", "đ": "dj", "æ": "ae", "œ": "oe", "ø": "o", "ł": "l", "þ": "th",
+          "ð": "d", "ı": "i", "ß": "ss"}
+
+
+def unaccent(s: str) -> str:
+    """Latin letters with diacritics as plain English spells them: 'Brâncoveanu' -> 'Brancoveanu',
+    'Žiča' -> 'Zhicha', 'Æthelburh' -> 'Aethelburh'."""
+    def plain(m: re.Match) -> str:
+        c = m.group()
+        if c.lower() in _PLAIN:
+            out = _PLAIN[c.lower()]
+            return out.capitalize() if c.isupper() else out
+        return re.sub(r"[\u0300-\u036f]", "", unicodedata.normalize("NFD", c))
+    return re.sub(r"[\u00c0-\u024f\u1e00-\u1eff]", plain, s)
+
+
 _WORD = re.compile(r"[a-z0-9]+")
 
 
