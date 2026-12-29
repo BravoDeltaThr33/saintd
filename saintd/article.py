@@ -254,10 +254,14 @@ class ArticleBuilder:
                 names.append(alt)
         return names
 
+    def _feasts(self, s: dict) -> list[dict]:
+        """The saint's feast days, the main one first."""
+        main = self.db.main_days([s["id"]]).get(s["id"])
+        return sorted(self.db.feasts(s["id"]),
+                      key=lambda f: ((f["month"], f["day"]) != main, bool(f["label"]), f["month"], f["day"]))
+
     def _feast_days(self, s: dict) -> list[tuple[int, int]]:
-        fs = self.db.feasts(s["id"])
-        main = [f for f in fs if not f["label"]] + [f for f in fs if f["label"]]
-        return list(dict.fromkeys((f["month"], f["day"]) for f in main))
+        return list(dict.fromkeys((f["month"], f["day"]) for f in self._feasts(s)))
 
     def _has(self, s: dict, source: str) -> bool:
         return any(st["source"] == source for st in self.db.stories(s["id"]))
@@ -540,9 +544,8 @@ class ArticleBuilder:
     # ------------------------------------------------------------ the summary card
     def summary(self, s: dict) -> dict:
         """What the Focus tab's header card shows."""
-        feasts = self.db.feasts(s["id"])
         days = []
-        for f in sorted(feasts, key=lambda f: (bool(f["label"]), f["month"], f["day"])):
+        for f in self._feasts(s):
             k = (f["month"], f["day"])
             if k not in [x[0] for x in days]:
                 days.append((k, f["label"]))
@@ -559,12 +562,11 @@ class ArticleBuilder:
                 "kinds": str_to_cats(s["categories"]), "icon_credit": s.get("icon_credit") or "",
                 "linked": s["enrich_state"] == 1}
 
-    def same_day(self, s: dict, feasts: list[dict] | None = None) -> tuple[str, list[dict]]:
+    def same_day(self, s: dict) -> tuple[str, list[dict]]:
         """A saint's main feast day, and the saints kept on it (the saint too)."""
-        feasts = self.db.feasts(s["id"]) if feasts is None else feasts
-        if feasts:
-            main = next((f for f in feasts if not f["label"]), feasts[0])
-            return date_label(main["month"], main["day"]), self.db.saints_on(main["month"], main["day"])
+        main = self.db.main_days([s["id"]]).get(s["id"])
+        if main:
+            return date_label(*main), self.db.saints_on(*main)
         moves = moving_feast(s, self.cfg["calendar"])
         return (moves["name"], self.db.saints_moving([s["moves"]])) if moves else ("", [])
 
@@ -620,9 +622,8 @@ class ArticleBuilder:
         elif not feasts and s["kind"] in ("saint", "group"):
             rows.append(("Feast day", "none recorded"))
         if feasts:
-            ordered = sorted(feasts, key=lambda f: (bool(f["label"]), f["month"], f["day"]))
             days, labels = [], []                    # in the same order as the feast days
-            for f in ordered:
+            for f in self._feasts(s):
                 k = (f["month"], f["day"])
                 if k in days:
                     continue
@@ -865,7 +866,7 @@ class ArticleBuilder:
                 out.append(line)
             out.append("")
             # the saints who share the main feast day
-            on, same = self.same_day(s, feasts)
+            on, same = self.same_day(s)
             same = [x for x in same if x["id"] != s["id"]][:14]
             if same:
                 parts.append(("commemorations", _lines(out)))

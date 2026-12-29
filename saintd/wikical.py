@@ -305,17 +305,60 @@ def _single_name(head: str) -> bool:
     return bool(core) and len(core.split()) == 1
 
 
+def _nameless(head: str) -> bool:
+    """Titles and no name: 'New Hieromartyrs', 'The Holy Martyr', 'Commemoration of the New Martyrs'."""
+    return not any(c.isupper() for c in H._LEAD.sub("", H.expand(re.sub(r"\([^()]*\)", " ", head))))
+
+
+_LINK_WORD = r"(?:in|on|at|of|to|by|under|near|with|from|for|as|after|before|during|into|through|between|among|against)"
+
+
+def _shortened(clause: str, most: int = 60) -> str:
+    """A long description, ended where a phrase does: 'founder of Metten Abbey (of the Benedictine Order) in Bavaria
+    in Germany' -> 'founder of Metten Abbey (of the Benedictine Order)', not '... in'."""
+    if len(clause) <= most:
+        return clause
+    cut = clause[:most].rsplit(" ", 1)[0]
+    if cut.count("(") > cut.count(")"):
+        return cut[:cut.rindex("(")].rstrip()
+    after = clause[len(cut):].split()[0]
+    if not re.fullmatch(rf"(?:{_LINK_WORD}|and|or|where|when)", after):     # the last phrase lost its end: leave it out
+        cut = re.sub(rf"\s+(?:in the (?:north|south|east|west|province|area|region)\s+)?{_LINK_WORD}\b(?:(?!\s{_LINK_WORD}\b).)*$",
+                     "", cut)
+    return re.sub(r"\s+either\b(?:(?!\bor\b).)*(?:\bor(?: else)?)?$|\s+(?:and|or)(?: else)?$|\s+active$", "", cut)
+
+
+_BARE_NAME = re.compile(r"[A-Z][\w'\u2019-]+(?: \([^()]*\))?")
+_LAST_NAME = re.compile(rf"and {_BARE_NAME.pattern}(?=$| (?:at|in|of|from|near|under|by|with|who|the)\b)")
+
+
+def _before_who(clause: str) -> str:
+    """'an Irish or Scottish priest who' -> 'an Irish or Scottish priest'; not inside brackets."""
+    for m in re.finditer(r"\s+(?:(?:at|for|in|to|with|by|of|from) )?(?:who|which|whose|whom|where)(?=\s|$)", clause):
+        before = clause[:m.start()]
+        if before.count("(") == before.count(")"):
+            return before
+    return clause
+
+
 def split_head(text: str) -> str:
     """The name part of an entry's plain text: the first clause plus following
     clauses that are themselves names or titles (start with a capital). A bare
-    single name keeps its first description so namesakes stay apart."""
+    single name keeps its first description so namesakes stay apart, and so do
+    titles without a name ('The Holy Martyr who was formerly an executioner')."""
     parts = _clauses(text)
     if not parts:
         return ""
-    head = re.split(r"\s+(?:who|which|whose|whom)\s+", parts[0])[0]
+    head = _before_who(parts[0])
     if head != parts[0]:
-        return head.strip(" .;:")
-    for p in parts[1:4]:
+        return (parts[0] if _nameless(head) else head).strip(" .;:-\u2013\u2014")
+    names, last = 0, None                           # 'Saint Darius, Zosimus, Paul, and Secundus' are four
+    for i, p in enumerate(parts[1:5], 1):
+        if names and (last := _LAST_NAME.match(p)) and people_in(last[0]):
+            head = f"{head}, {last[0]}"
+        if last or i == 4:
+            break
+        names += bool(_BARE_NAME.fullmatch(p) and people_in(p))
         if re.match(r"and all-(?:praised|laudable)\b", p, re.I):
             head = f"{head}, {p}"                   # 'the Holy, Glorious, and All-Praised Twelve Apostles'
             continue
@@ -323,15 +366,18 @@ def split_head(text: str) -> str:
             break
         if len(head) + len(p) > 140:
             break
-        head = f"{head}, {p}"
-    if _single_name(head) and len(parts) > len(_clauses(head)):
+        head = f"{head}, {_before_who(p)}"
+    nameless = _nameless(head)
+    if (nameless or _single_name(head)) and len(parts) > len(_clauses(head)):
         nxt = parts[len(_clauses(head))]
-        nxt = re.split(r"\s+(?:and|who|which|where|whose)\s+|;", nxt)[0]
-        if len(nxt) > 60:
-            nxt = nxt[:60].rsplit(" ", 1)[0]
+        nxt = _before_who(nxt).split(";")[0]
+        if not nameless and re.search(r"[A-Z].*?\sand\s", nxt):         # (not 'founder and Abbot of Obnora Monastery')
+            nxt = re.split(r"\s+and\s+", nxt)[0]
+        nxt = _shortened(nxt)
+        nxt = re.sub(r"(?:\s+and)?\s+martyred$|\s+and$", "", nxt)
         if nxt and not re.match(r"(?:he|she|they|it|who)\b", nxt):
             head = f"{head}, {nxt}"
-    return head.strip(" .;:")
+    return re.sub(r"\s+and$", "", head.strip(" .;:-\u2013\u2014"))         # 'Cornish bishop and, briefly king'
 
 
 _YEAR = re.compile(r"\((?:[^()]*?)(?:\d{2,4}|\d+(?:st|nd|rd|th) c(?:entury|\.)?)[^()]*\)")
@@ -345,7 +391,9 @@ def year_part(text: str) -> str:
         inner = m.group(0)[1:-1].strip()
         if re.search(r"\b(see also|OS|NS|O\.S\.|N\.S\.)\b", inner):
             continue
-        found = inner
+        found = inner.split("; †")[-1]          # '(1762; †1848)'
+        if text.startswith("Repose ("):         # '(1833) and Second Finding (1991) of the Relics of ...'
+            break
         other = re.match(r",? (?:and|with) ([^,;(]+)", text[m.end():])
         if other and (people_in(other.group(1)) or re.match(r"(?:his|her|their|the) ", other.group(1))):
             break
@@ -402,17 +450,96 @@ _ASIDE = re.compile(r"(?i)^((?:uncovering|translation|finding|opening|transfer) 
                     r"^(the [^,]+), or [^,]+, (?=icon of )")
 
 
+def _undated(txt: str) -> str:
+    """An entry's plain text without its dates."""
+    return re.sub(r"\s*\((?:[^()]*?)(?:\d{2,4}|\d+(?:st|nd|rd|th) c(?:entury|\.)?)[^()]*\)(\b)?",
+                  lambda m: "" if m[1] is None else " ", _ASIDE.sub(lambda m: f"{m[1] or m[2]} ", txt))
+
+
 def head_and_year(txt: str) -> tuple[str, str]:
     """An entry's plain text -> its name part and its date ('' when it has none)."""
-    txt = _ASIDE.sub(lambda m: f"{m[1] or m[2]} ", txt)
-    head_src = re.sub(r"\s*\((?:[^()]*?)(?:\d{2,4}|\d+(?:st|nd|rd|th) c(?:entury|\.)?)[^()]*\)", "", txt)
-    return split_head(head_src), year_part(txt)
+    return split_head(_undated(txt)), year_part(_ASIDE.sub(lambda m: f"{m[1] or m[2]} ", txt))
 
 
 def title_of(txt: str) -> str:
     """The name and the date of an entry, from its plain text."""
     head, year = head_and_year(txt)
     return f"{head} ({year})" if year else head
+
+
+# the words before a name in a list of people: 'his wife Lydia', 'and with him the notary Cronides'
+_WITH = (r"(?:and|with|together|also|him|her|them|his|their|the|another|other|two|three|four|five|six|seven|holy|righteous|venerable|"
+         r"(?:grand)?(?:wife|husband|mother|father|parents|son|daughter|brother|sister|child|children)s?|nurse|nephew|uncle|fellow|"
+         r"(?:servant|slave|disciple|companion|student|elder|novice|monk|nun|ascetic|priest|presbyter|deacon|hierodeacon|hieromonk|reader|"
+         r"abbot|abbess|bishop|soldier|centurion|notary|eunuch|catechumen|counsellor|virgin|martyr|hieromartyr|saint)s?)")
+_ONE_MORE = re.compile(rf"(?:{_WITH}\s+)*(?=[A-Z])")
+_OTHERS = re.compile(r"(?:and|with) (?:[\w-]+ ){0,3}(?:others|(?:companions|soldiers|martyrs|disciples|children|monks|fathers|priests)\b|"
+                     r"those with (?:him|her|them)\b)", re.I)
+
+
+_NEXT_ONE = re.compile(r";(?= and with\b|(?: and)?(?: [A-Z][\w.'\u2019-]*| \([^()]*\))+(?:$|[,;]| (?:of|the|and|from|at)\b))")
+#                       'Sergius, Archbishop of Eletsk; Nicholas Troitsky, priest; and Martyr Gregory Yurenev'
+
+
+def all_named(txt: str) -> str:
+    """All the people an entry names, in its own words: 'Martyrs Dada, Maximus, and Quintilian at Dorostolum',
+    where title_of has 'Martyrs Dada, Maximus'."""
+    def someone(p: str) -> bool:
+        begins = _ONE_MORE.match(p)
+        return bool(_OTHERS.match(p) or (begins and people_in(p[begins.end():].split(" against ")[0])))
+
+    src = _NEXT_ONE.sub(",", _undated(txt))
+    head, parts = split_head(src), _clauses(src)
+    n = last = len(_clauses(head))
+    if ", ".join(parts[:n]).strip(" .;:-\u2013\u2014") != head:       # a description, cut short
+        if len(parts) < 2 or not someone(parts[1]):
+            return head
+        n = last = 1                                # ('Virgin-martyr Fausta, and with her Martyrs Evilasius')
+    skipped = False
+    for i, p in enumerate(parts[n:], n):
+        if someone(p) and (not skipped or re.match(r"(?:and|with)\b", p)):
+            last, skipped = i + 1, False
+        elif not p[0].isupper():
+            skipped = True                          # 'Martha and Mary, sisters, and the monk Lukarion'
+    if last == n and (n > 1 or not people_in(head)):
+        return head
+    parts = parts[:last]
+    parts[-1] = re.split(r";|\s[-\u2013\u2014]\s", _before_who(parts[-1]))[0]
+    return ", ".join(parts).strip(" .;:-\u2013\u2014")
+
+
+_PLACE = re.compile(r"\b(?:of|at|in|from|near)\s+(?:the\s+)?[A-Z]")
+
+
+def _where(clauses: list[str], named: list[str]) -> list[str]:
+    """What a line says of a whole company after its names (the clauses `named`): 'monks, of Vologda'."""
+    n, more = len(named), []
+    if clauses[:n] != named:
+        return []
+    for p in clauses[n:n + 2]:
+        p = _before_who(p)
+        if re.match(r"(?:[a-z][a-z -]*s )?(?:of|at|in|from|near)\b", p) and _PLACE.search(p):
+            return [*more, _shortened(p).rstrip(" :")]
+        if not re.fullmatch(r"(?:(?:holy|the) )?[a-z-]+s", p):
+            break
+        more.append(p)
+    return []
+
+
+def name_of(txt: str, most: int = 110) -> str:
+    """What an entry is called: its title, or a company's with everyone in it, or as many as fit 'and others'."""
+    title = title_of(txt)
+    if H.classify_kind(title) != "group":
+        return title
+    parts = _clauses(full := all_named(txt))
+    if len(full) <= 80 and not _PLACE.search(full):         # 'Saints Basil and Constantine', princes of Yaroslavl
+        full = ", ".join([full, *_where(_clauses(_undated(txt)), parts)])
+    if len(full) > most + 25:
+        while len(parts) > 1 and len(", ".join(parts)) > most - 11:
+            parts.pop()
+        full = f"{', '.join(parts).removesuffix(' and others')} and others"
+    year = year_part(txt)
+    return f"{full} ({year})" if year else full
 
 
 _SUB_LINE = re.compile(r"^:+(\**)\s*(.*)$")

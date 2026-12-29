@@ -2,7 +2,7 @@
 
 A retro, earthy terminal guide to the saints of the Eastern Orthodox Church, for Linux, macOS and Windows.
 
-saintd builds a local directory of **about 9,200 saints and groups** from free public sources and opens each one like
+saintd builds a local directory of **about 9,000 saints and groups** from free public sources and opens each one like
 a page of the Synaxarion: **icon**, **Life**, **troparion and kontakion**, **history**, the feast days on the New and
 Old Calendars and the saints who share them, all of which it can **read aloud**. **Home** is a Church calendar
 dashboard with each day's typikon sign, fast, readings and saints. Everything is in English, translated where needed.
@@ -22,6 +22,22 @@ F1 Home  F2 Search  F3 Focus  F4 Settings  P listen  ? Help  / search box  Esc t
 | **The icon view (V)** | **Settings** |
 | ![Icon view](docs/iconview.png) | ![Settings](docs/settings.png) |
 
+## What's new in 2.11.1
+
+- **The right feast day.** For a saint with several, Search showed the first one of the year, even if that was only
+  the day the relics were moved: January 27 for St John Chrysostom. Search and Focus now begin with the main feast,
+  November 13.
+- **One page each** for some 230 more saints and groups who still had two or more, because the calendars tell of them
+  in other words or on other days: the Prophet Moses, St Catherine, the Twelve Apostles, John Kochurov.
+- **Clearer names.** Saints whose name was spelled out from the Russian go by their usual English one (Gregory of
+  Tours, no longer "Gregory, Bishop Tursky"), and Search finds a saint by the name in each calendar. Companies of
+  martyrs are named with everyone in them, and no name ends halfway or repeats a calendar's misprint.
+- **A truer list.** Saints who stood hidden among the feasts and icons, such as St Shenoute, are in it; more church
+  dates, such as Pascha and Pentecost from the Russian calendar, are not; over a hundred women are no longer taken for
+  men, and the Prophets Moses and Elijah no longer stand under Turkey.
+- For all this, 2.11.1 files your directory anew once, in the background at its first start. Your saved saints stay.
+- Focus no longer says "Looking for an icon…" when the icon is already there.
+
 ## What's new in 2.11.0
 
 - **165 more saints**, which none of the calendars lists, from two open collections, [Cloud of
@@ -32,33 +48,21 @@ F1 Home  F2 Search  F3 Focus  F4 Settings  P listen  ? Help  / search box  Esc t
   of the Holy Forefathers, stand on Home on the right day of each year, and Focus gives the next one.
 - **Each saint once, and on a page of their own.** Saints of the same name no longer share a page (Gregory the
   Theologian stood under his father, John Kochurov under John the Russian), and some 1,400 saints and groups that had
-  two pages or more have one. So the directory is smaller, about 9,200 saints and groups, and holds more saints.
+  two pages or more have one. So the directory is smaller, about 9,000 saints and groups, and holds more saints.
 - Names that Wikipedia's calendar gives in a list below another line are read too; church dedications and councils are
   feasts, not saints; and centuries before Christ are shown as such.
 - At its first start 2.11 files your directory anew in the background, in a few minutes. Your saved saints stay, and
   so does what was looked up about each saint.
 - Quitting in the first seconds after the start no longer ends with an error now and then.
 
-## What's new in 2.10.0
-
-- **The web window.** A web page now opens in a window inside saintd, where [w3m](https://w3m.sourceforge.net/) shows
-  it, so you never leave saintd ([screenshot](docs/webwindow.png)). Its pictures show as the icons do: true images in
-  Kitty and Ghostty, colour blocks in Tilix and the like. A click on a link follows it, **M** hands the page to your
-  web browser, and **Esc** or **Q** closes the window (see [Keys](#keys)).
-- **Web pages in English.** A page in another language is put into English by the translator in **Settings →
-  Translation**; the top of the page says so and links the original, and a long page comes again by itself once all
-  of it is in English. **Settings → Display & Pictures** switches this off, and the pages' pictures too.
-- **Everything saintd uses, in one list.** [What saintd uses](#what-saintd-uses) names each program, what it is for
-  and how to install it, and `./install.sh` offers the ones this computer lacks (w3m, w3m's picture add-on, an audio
-  player, tkinter, a voice when Piper could not be added) and installs them if you say yes.
-
-Earlier: **2.10.1** a newer Settings screenshot; **2.9** the saint's pages on the web, less kept from other sites,
-public-domain voices first and new screenshots; **2.8.3** the gilded kiot credited; **2.8.2** credits in the Help and
-here, and the licences of everything inside saintd.exe; **2.8.1** every key, button and setting checked against the
-Help, the status bar and this README; **2.8** the Ispovednik calendar, and clearer English names from the Russian
-calendars; **2.7** the best pictures in every terminal, and truer colours; **2.6** saintd.exe and `saintd --window`;
-**2.5** macOS and Windows; **2.4** more saints, from Wikidata; **2.3** the eagle of the Church of Greece and the gilded
-kiot.
+Earlier: **2.10** web pages in English, in [a window inside saintd](docs/webwindow.png), and [a list of everything
+saintd uses](#what-saintd-uses), which the installer offers to add; **2.9** the saint's pages on the web, less kept
+from other sites, public-domain voices first and new screenshots; **2.8.3** the gilded kiot credited; **2.8.2**
+credits in the Help and here, and the licences of everything inside saintd.exe; **2.8.1** every key, button and
+setting checked against the Help, the status bar and this README; **2.8** the Ispovednik calendar, and clearer English
+names from the Russian calendars; **2.7** the best pictures in every terminal, and truer colours; **2.6** saintd.exe
+and `saintd --window`; **2.5** macOS and Windows; **2.4** more saints, from Wikidata; **2.3** the eagle of the Church
+of Greece and the gilded kiot.
 
 ## Install
 
@@ -173,8 +177,9 @@ bar (**← →** move, **↓** steps in) and the status bar shows as many of the
 - **Search:** by name or part of one, in any alphabet or spelling (*Серафим* or *Σεραφείμ* finds Seraphim,
   *athanasios* Athanasius, *cyril* Kirill), with filters for feast month or day, gender, century, country, kind
   (Martyr, Hieromartyr, Monastic, Hierarch, Royal, Fool-for-Christ, Unmercenary…) and saved saints. A saint whose
-  feast moves is found by its date this year. ✦ marks a Life or article, ★ a saved saint; wide terminals show a
-  preview beside the results.
+  feast moves is found by its date this year. The *Feast* column has the feast of the day or month you chose, or
+  else the saint's main one. ✦ marks a Life or article, ★ a saved saint; wide terminals show a preview beside the
+  results.
 - **Focus:** one saint: a header card with the icon and every fact, then the Life, Hymns, History (translated if
   needed), commemorations, the saints who share the day (click to open) and every source with its licence; **O**
   opens the saint's pages on the web. Wide terminals put the hymns, feast days and sources beside the Life.

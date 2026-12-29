@@ -175,14 +175,8 @@ MONTHS = ["January", "February", "March", "April", "May", "June", "July", "Augus
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 
-def fmt_feast(mmdd: str | None) -> str:
-    if not mmdd:
-        return ""
-    try:
-        m, d = mmdd.split("-")
-        return f"{MONTH_ABBR[int(m) - 1]} {int(d):2d}"
-    except (ValueError, IndexError):
-        return ""
+def fmt_feast(day: tuple[int, int] | None) -> str:
+    return f"{MONTH_ABBR[day[0] - 1]} {day[1]:2d}" if day else ""
 
 
 _RANKS = re.compile(r"^(?:(?:holy|great|new|venerable|righteous|blessed|hieromartyrs?|martyrs?|virgin-martyrs?|"

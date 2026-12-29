@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from functools import lru_cache
-from typing import Hashable, Iterable, TypeVar
+from typing import Hashable, Iterable, Mapping, TypeVar
 
 from . import heuristics as H
 from .text import STOPWORDS as _STOP
@@ -27,10 +27,15 @@ _MARTYRISH = {"Martyr", "Hieromartyr", "Great-martyr", "New Martyr"}
 _NOT_MARTYR = {"Monastic", "Righteous", "Fool-for-Christ", "Royal", "Prophet"}
 
 
+# (Evia and Euboea, 'the Athonite' and 'of Mount Athos', 'Eugene of Aitola' and 'Eugenius of Aetolia')
+_ONE_PLACE = {"evia": "euboea", "athonite": "athos", "aitola": "aetolia"}
+
+
 @lru_cache(maxsize=100_000)
 def norm_tok(t: str) -> str:
     """One word of a name as the calendars' spellings share it."""
     t = fold(t)
+    t = _ONE_PLACE.get(t, t)
     # common transliteration variants: Yelkhovsky/Elkhovsky, Tsitserov/Cicerov, Aleksander/Alexander
     t = re.sub(r"^[iy]e", "e", t).replace("ts", "c").replace("tz", "c").replace("x", "ks")
     t = re.sub(r"(?<=[aeo])j", "i", t)
@@ -119,7 +124,7 @@ NOT_NAMES = {
     "prophet", "prophetess", "presbyter", "presbyters", "hieromonks", "hieroschemamonk", "schema", "monks", "nuns",
     "deaconess", "founder", "founders", "wonderworker", "wonderworkers", "companions", "synaxis", "relics",
     "uncovering", "translation", "finding", "transfer", "opening", "glorification", "burial", "repose", "commemoration", "memory", "martyrdom", "to", "the", "of", "in", "and",
-    "with", "him", "his", "her", "their", "them", "all", "other", "others", "sleepers", "our", "pious", "wife",
+    "with", "him", "his", "her", "their", "them", "all", "other", "others", "who", "sleepers", "our", "pious", "wife",
     "husband", "newly", "revealed", "physician", "physicians", "sake", "christ", "nameless", "unnamed",
     "innocents", "infants", "slain", "killed", "beheaded", "leader", "leaders", "unmercenaries", "unmercenary",
     "illustrious", "glorious", "laudable", "praised", "elder", "elders", "startsi", "startsy", "proto",
@@ -307,7 +312,8 @@ _COMMON = {norm_tok(w) for w in """
     city village province country land sword beheading beheaded fire burned alive drowned drowning stoned crucified hanged
     scourging scourged cast thrown pit lime boiling sea beasts torture tortured dragged persecution reposed relics
     abba amma stylites teacher teachers attendant noble family brother brothers sister sisters child children youth
-    youths infant infants father fathers mother mothers elders monks nuns soldiers women woman men martyrs confessors
+    youths infant infants father fathers mother mothers elders monks nuns soldiers women woman men martyrs confessors myriad
+    senators sinaites orthodox orthodoxy
     virgins bishops presbyters priests deacons hieromonks archimandrite monkmartyr nunmartyr hieromartyr greatmartyr
     neomartyr protomartyr three four five six seven eight nine ten twelve forty fifty sixty seventy hundred thousand
     """.split()}
@@ -358,7 +364,8 @@ class Who:
 
     def name_members(self, lines: Iterable[str]) -> None:
         """The people a list under a group's line names."""
-        named = [n for line in lines for n in people_in(line)]
+        named = [n for line in map(unaccent, lines) if (told := people_in(line))
+                 for n in ([x for x in told if not _is_place(x, line)] or told[:1])]       # ('Rostov Wonderworkers: Bishop ...')
         self.names += [n for n in named if n not in self.names]
         self.listed = self.listed or bool(named and not self.firsts)
         self.firsts = self.firsts or self.names[:1]
@@ -413,8 +420,8 @@ _SEVENTY = re.compile(r"\b(?:one )?(?:of|from) (?:the )?(?:70|Seventy)\b(?: Apos
 _HOUSES = r"(?:monastery|convent|church|cathedral|skete|lavra|cell|chapel|hermitage|abbey)"
 _TITLED = r"(?:the )?(?:(?:holy|prophet|apostles?|archangels?|forerunner|(?:great )?martyrs?|saints?|sts?)\.? )+"
 _MORE = r"(?: (?!(?:in|at|near|on|of|under|by)\b)[\w'-]+)"
-_HOUSE = re.compile(rf"\b{_HOUSES} of {_TITLED}([a-z][\w'-]+){_MORE}{{0,4}}|"
-                    rf"\b(?:of|at|in|from|near) {_TITLED}([a-z][\w'-]+){_MORE}{{0,3}}? {_HOUSES}\b", re.I)
+_HOUSE = re.compile(rf"\b{_HOUSES} of {_TITLED}([a-z][\w'-]+){_MORE}{{0,4}}|"           # (not 'of the Saints of Valaam Monastery')
+                    rf"\b(?:of|at|in|from|near) {_TITLED}(?!of\b)([a-z][\w'-]+){_MORE}{{0,3}}? {_HOUSES}\b", re.I)
 _BETWEEN = re.compile(r"([,;:&]|\b(?:and|with)\b)", re.I)
 _PLACED = re.compile(r"\b(?:of|in|at|from|near|by|under|on|(?<!-)to(?!-))\b.*$|\b(?:who|whose|whom|which|where|during)\b.*$", re.I)
 PLACE_WORD = re.compile(r"(?:sky|skiy|skii|ski|skaya|skaia|ensis)$", re.I)
@@ -501,7 +508,7 @@ def who(title: str, kind: str = "saint", *, text: str = "", dated: str | None = 
     the moving of the relics, whose date is not the saint's, `event` when it is that or his repose,
     not his own day, `links` the article it links to."""
     dated = title if dated is None else dated
-    title, text = H.expand(unaccent(title)), H.expand(unaccent(text))
+    title, text = H.expand(unaccent(title)).replace(" & ", " and "), H.expand(unaccent(text))
     title = H.the_forerunner(title)
     seventy = bool(_SEVENTY.search(title))
     title = re.sub(r"\s+", " ", _SEVENTY.sub("", title))
@@ -512,7 +519,7 @@ def who(title: str, kind: str = "saint", *, text: str = "", dated: str | None = 
     core = without_kin(re.sub(r"\s*\([^()]*\d[^()]*\)", "", title))
     core = H.core_name(core) if not has_cyrillic(core) else core
     toks = core.split()
-    while len(toks) > 1 and fold(toks[0]).strip(",.") in RANKS:
+    while len(toks) > 1 and (fold(toks[0]).strip(",.") in RANKS or toks[0] == "and"):       # 'Empress and Wonderworker Theophano'
         toks.pop(0)
     core = " ".join(toks)
     names = [n for n in people_in(H.without_titles(title)) if not _is_place(n, title)]
@@ -775,7 +782,8 @@ def fit(a: Who, b: Who, *, only: bool = False) -> float | None:
     if not same_kind(a, b, day=only):
         return None
     level = _level(a, b)
-    if not level and a.kind == b.kind == "group" and not a.firsts and not b.firsts and any(in_common(a, b)):
+    if not level and a.kind == b.kind == "group" and any(in_common(a, b)) \
+            and (not a.firsts or a.listed) and (not b.firsts or b.listed):
         level = 1                                   # '1,015 Martyrs in Pisidia', '15,000 Martyrs of Pisidia'
     if not level or _numbers_differ(a, b):
         return None
@@ -933,7 +941,51 @@ def one_saint(a: Who, b: Who, *, near: bool = False, bare: bool = False) -> bool
         return True
     if a.kind == "group":                           # Cosmas and Damian of Rome, and of Asia Minor
         return bool(_places(a) & _places(b))
+    if bool(a.cats & _MARTYRISH) != bool(b.cats & _MARTYRISH):
+        wide = 0                                    # 'Monastic Martyr Andrew of Crete', 'St Andrew of Crete'
     return bool(telling or wide or a.alone & b.alone) or (years_apart(a, b) == 0 and _exact(a) and _exact(b))
+
+
+def exact_years(w: Who) -> set[int]:
+    """The years it says someone died in ('1937', not '1937-1938' or '4th century')."""
+    return {start for start, end in w.dates if start == end}
+
+
+def name_keys(name: str) -> tuple[str, str]:
+    """What two spellings of one first name have in common (one of these, when name_level is 3)."""
+    _name, alias, heard, _sex_of = _spelled(name)
+    return f"={alias}", f"~{heard}"
+
+
+def _office(w: Who) -> str:
+    """Bishop, priest or deacon, when it says so."""
+    return "bishop" if "Hierarch" in w.cats else next((x for x in ("presbyter", "deacon") if x in w.roles), "")
+
+
+RARE = 3                # a word that no more entries than this have in their names tells who is meant
+
+
+def one_namesake(a: Who, b: Who, heard: Mapping[str, int]) -> bool:
+    """Are two saints of one first name, kept on days whose titles have little else in common, surely one?
+    They are when both died in the same year and share a surname, a place or a rare epithet ('Jacob of
+    Evia'; 'Elder Iakovos (Tsalikis), of the Monastery of Venerable David, in Euboea'), or when both names
+    have a word that hardly any other has and nothing else sets them apart. `heard`: how many entries have
+    a word. Not a bishop and a priest, or a priest and a deacon ('John Smirnov, Deacon')."""
+    if not told_alike(a, b) or not in_common(a, b)[0] or _lead(a, b) < 3 or (
+            _office(a) != _office(b) and _office(a) and _office(b)):
+        return False
+    both = [(x, y) for x in a.words | a.more for y in b.words | b.more
+            if (x in a.words or y in b.words) and x[0] == y[0] and tok_eq(x, y) and not {x, y} & (_COMMON | _WIDE)
+            and SequenceMatcher(None, x, y).ratio() >= 0.7]                 # (Nikonov is not Nikolsky)
+    if any(year >= 1000 for year in exact_years(a) & exact_years(b)):       # (old martyrs often have a reign's)
+        return bool(both)
+    apart, places, others = years_apart(a, b), _places(a), _places(b)
+    known, known2 = a.roles - {"new"}, b.roles - {"new"}
+    if (apart is not None and apart > 3) or (places and others and not _shared(places, others)) \
+            or _numbers_differ(a, b) or _surnames_differ(a, b) or (known ^ known2) & {"younger", "elder"} \
+            or (known and known2 and not known & known2):       # Paul the Physician, Paul the Fool, both of Corinth
+        return False
+    return any(x in a.words and y in b.words and min(heard.get(x, 0), heard.get(y, 0)) <= RARE for x, y in both)
 
 
 def _places(w: Who) -> set[str]:

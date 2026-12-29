@@ -70,6 +70,7 @@ In the search box every letter and sign is typed into the search (so **P**, **F*
 reading keys are letters there): press **↓** or **Enter** to reach the results, or **Esc** for the tab
 column, and the keys work again. On wide terminals a preview of the highlighted saint is shown beside
 the results. Choosing a feast month or day also finds the saints whose feast moves to it this year.
+The *Feast* column shows the feast of the month or day you chose, or else the saint's main one.
 
 ## Focus
 

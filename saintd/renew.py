@@ -23,7 +23,7 @@ from .db import DB, SHORT_LIVES, cats_to_str, str_to_cats
 from .net import NetError
 from .owiki import DISAMBIGUATION
 
-FILING = "2.11"                                 # the rules the calendars' lines are filed by
+FILING = "2.11.1"                               # the rules the calendars' lines are filed by
 ORDER = ("orthocal", "orthocal-life", "azbyka", "ispovednik", "wikical")       # as a build files them
 PEOPLE = ("saint", "group")
 _BUILT = ("orthocal", "wikical", *SHORT_LIVES)  # the stories a build writes; the others are found out later
@@ -123,6 +123,9 @@ def homes(old: DB, new: DB) -> dict[int, tuple[int, bool]]:
     entry has its name from says where it went; one without lines, from Wikidata, is known by its item, and one
     whose lines the calendars have no more, by its key."""
     def named(source: str, title: str, name: str) -> bool:
+        if source == "wikical":
+            line = title.split(W.BELOW)[0]
+            return name in (H.display_name(W.title_of(line)), H.display_name(W.name_of(line)))
         line = {"ru": title}
         return (ru.offline_english(line, ru.kind_of(line)) if source == "azbyka" else H.display_name(title)) == name
 
@@ -178,7 +181,7 @@ def carry(old: DB, new: DB) -> None:
         elif o["enrich_state"] == 2 and not n["qid_hint"] and n["core"] == o["core"]:
             upd |= {"enrich_state": 2, "enriched_at": o["enriched_at"]}         # looked for, and not found
         if n["ru_text"] == o["ru_text"] and russian_only(n["sources"]) and russian_only(o["sources"]) \
-                and (o["ru_mt"] or o["qid"]):
+                and (o["ru_mt"] or o["qid"]) and not (n["kind"] == "group" and ru.together_english(n["ru_text"])):
             upd |= {k: o[k] for k in ("name", "core", "ru_en", "ru_mt")}         # named by Wikidata, or translated
         if upd:
             new.update_saint(sid, upd, commit=False)
