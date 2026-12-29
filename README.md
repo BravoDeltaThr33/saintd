@@ -27,10 +27,14 @@ F1 Home  F2 Search  F3 Focus  F4 Settings  P listen  ? Help  / search box  Esc t
 - **The right feast day.** For a saint with several, Search showed the first one of the year, even if that was only
   the day the relics were moved: January 27 for St John Chrysostom. Search and Focus now begin with the main feast,
   November 13.
-- **One page each** for some 140 more saints and groups who still had two, because the calendars tell of them in other
-  words or on other days: the Prophet Moses, Eudokia of Heliopolis, Paraskeva of Iconium, John Kochurov.
-- More church dates left the list of saints, such as Pascha, the Ascension and Pentecost from the Russian calendar, and
-  its synaxes have proper English names: "Synaxis of the Saints of Tver".
+- **One page each** for some 230 more saints and groups who still had two or more, because the calendars tell of them
+  in other words or on other days: the Prophet Moses, St Catherine, the Twelve Apostles, John Kochurov.
+- **Clearer names.** Saints whose name was spelled out from the Russian go by their usual English one (Gregory of
+  Tours, no longer "Gregory, Bishop Tursky"), and Search finds a saint by the name in each calendar. Companies of
+  martyrs are named with everyone in them, and no name ends halfway or repeats a calendar's misprint.
+- **A truer list.** Saints who stood hidden among the feasts and icons, such as St Shenoute, are in it; more church
+  dates, such as Pascha and Pentecost from the Russian calendar, are not; over a hundred women are no longer taken for
+  men, and the Prophets Moses and Elijah no longer stand under Turkey.
 - For all this, 2.11.1 files your directory anew once, in the background at its first start. Your saved saints stay.
 - Focus no longer says "Looking for an icon…" when the icon is already there.
 

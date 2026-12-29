@@ -124,7 +124,7 @@ NOT_NAMES = {
     "prophet", "prophetess", "presbyter", "presbyters", "hieromonks", "hieroschemamonk", "schema", "monks", "nuns",
     "deaconess", "founder", "founders", "wonderworker", "wonderworkers", "companions", "synaxis", "relics",
     "uncovering", "translation", "finding", "transfer", "opening", "glorification", "burial", "repose", "commemoration", "memory", "martyrdom", "to", "the", "of", "in", "and",
-    "with", "him", "his", "her", "their", "them", "all", "other", "others", "sleepers", "our", "pious", "wife",
+    "with", "him", "his", "her", "their", "them", "all", "other", "others", "who", "sleepers", "our", "pious", "wife",
     "husband", "newly", "revealed", "physician", "physicians", "sake", "christ", "nameless", "unnamed",
     "innocents", "infants", "slain", "killed", "beheaded", "leader", "leaders", "unmercenaries", "unmercenary",
     "illustrious", "glorious", "laudable", "praised", "elder", "elders", "startsi", "startsy", "proto",
@@ -312,7 +312,8 @@ _COMMON = {norm_tok(w) for w in """
     city village province country land sword beheading beheaded fire burned alive drowned drowning stoned crucified hanged
     scourging scourged cast thrown pit lime boiling sea beasts torture tortured dragged persecution reposed relics
     abba amma stylites teacher teachers attendant noble family brother brothers sister sisters child children youth
-    youths infant infants father fathers mother mothers elders monks nuns soldiers women woman men martyrs confessors
+    youths infant infants father fathers mother mothers elders monks nuns soldiers women woman men martyrs confessors myriad
+    senators sinaites orthodox orthodoxy
     virgins bishops presbyters priests deacons hieromonks archimandrite monkmartyr nunmartyr hieromartyr greatmartyr
     neomartyr protomartyr three four five six seven eight nine ten twelve forty fifty sixty seventy hundred thousand
     """.split()}
@@ -363,7 +364,8 @@ class Who:
 
     def name_members(self, lines: Iterable[str]) -> None:
         """The people a list under a group's line names."""
-        named = [n for line in lines for n in people_in(line)]
+        named = [n for line in map(unaccent, lines) if (told := people_in(line))
+                 for n in ([x for x in told if not _is_place(x, line)] or told[:1])]       # ('Rostov Wonderworkers: Bishop ...')
         self.names += [n for n in named if n not in self.names]
         self.listed = self.listed or bool(named and not self.firsts)
         self.firsts = self.firsts or self.names[:1]
@@ -418,8 +420,8 @@ _SEVENTY = re.compile(r"\b(?:one )?(?:of|from) (?:the )?(?:70|Seventy)\b(?: Apos
 _HOUSES = r"(?:monastery|convent|church|cathedral|skete|lavra|cell|chapel|hermitage|abbey)"
 _TITLED = r"(?:the )?(?:(?:holy|prophet|apostles?|archangels?|forerunner|(?:great )?martyrs?|saints?|sts?)\.? )+"
 _MORE = r"(?: (?!(?:in|at|near|on|of|under|by)\b)[\w'-]+)"
-_HOUSE = re.compile(rf"\b{_HOUSES} of {_TITLED}([a-z][\w'-]+){_MORE}{{0,4}}|"
-                    rf"\b(?:of|at|in|from|near) {_TITLED}([a-z][\w'-]+){_MORE}{{0,3}}? {_HOUSES}\b", re.I)
+_HOUSE = re.compile(rf"\b{_HOUSES} of {_TITLED}([a-z][\w'-]+){_MORE}{{0,4}}|"           # (not 'of the Saints of Valaam Monastery')
+                    rf"\b(?:of|at|in|from|near) {_TITLED}(?!of\b)([a-z][\w'-]+){_MORE}{{0,3}}? {_HOUSES}\b", re.I)
 _BETWEEN = re.compile(r"([,;:&]|\b(?:and|with)\b)", re.I)
 _PLACED = re.compile(r"\b(?:of|in|at|from|near|by|under|on|(?<!-)to(?!-))\b.*$|\b(?:who|whose|whom|which|where|during)\b.*$", re.I)
 PLACE_WORD = re.compile(r"(?:sky|skiy|skii|ski|skaya|skaia|ensis)$", re.I)
@@ -517,7 +519,7 @@ def who(title: str, kind: str = "saint", *, text: str = "", dated: str | None = 
     core = without_kin(re.sub(r"\s*\([^()]*\d[^()]*\)", "", title))
     core = H.core_name(core) if not has_cyrillic(core) else core
     toks = core.split()
-    while len(toks) > 1 and fold(toks[0]).strip(",.") in RANKS:
+    while len(toks) > 1 and (fold(toks[0]).strip(",.") in RANKS or toks[0] == "and"):       # 'Empress and Wonderworker Theophano'
         toks.pop(0)
     core = " ".join(toks)
     names = [n for n in people_in(H.without_titles(title)) if not _is_place(n, title)]
@@ -780,7 +782,8 @@ def fit(a: Who, b: Who, *, only: bool = False) -> float | None:
     if not same_kind(a, b, day=only):
         return None
     level = _level(a, b)
-    if not level and a.kind == b.kind == "group" and not a.firsts and not b.firsts and any(in_common(a, b)):
+    if not level and a.kind == b.kind == "group" and any(in_common(a, b)) \
+            and (not a.firsts or a.listed) and (not b.firsts or b.listed):
         level = 1                                   # '1,015 Martyrs in Pisidia', '15,000 Martyrs of Pisidia'
     if not level or _numbers_differ(a, b):
         return None

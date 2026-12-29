@@ -123,6 +123,9 @@ def homes(old: DB, new: DB) -> dict[int, tuple[int, bool]]:
     entry has its name from says where it went; one without lines, from Wikidata, is known by its item, and one
     whose lines the calendars have no more, by its key."""
     def named(source: str, title: str, name: str) -> bool:
+        if source == "wikical":
+            line = title.split(W.BELOW)[0]
+            return name in (H.display_name(W.title_of(line)), H.display_name(W.name_of(line)))
         line = {"ru": title}
         return (ru.offline_english(line, ru.kind_of(line)) if source == "azbyka" else H.display_name(title)) == name
 

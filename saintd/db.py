@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS saints (
     az_slug TEXT NOT NULL DEFAULT '',
     isp_id TEXT NOT NULL DEFAULT '',
     members TEXT NOT NULL DEFAULT '',
+    called TEXT NOT NULL DEFAULT '',
     moves TEXT NOT NULL DEFAULT '',
     sources TEXT NOT NULL DEFAULT '|',
     enrich_state INTEGER NOT NULL DEFAULT 0,
@@ -176,7 +177,7 @@ class DB:
                 self.con.execute("ALTER TABLE saints ADD COLUMN year_hint INTEGER")
             if "qid_hint" not in cols:
                 self.con.execute("ALTER TABLE saints ADD COLUMN qid_hint TEXT NOT NULL DEFAULT ''")
-            for col in ("icon_url", "icon_credit", "isp_id", "members", "moves"):
+            for col in ("icon_url", "icon_credit", "isp_id", "members", "called", "moves"):
                 if col not in cols:
                     self.con.execute(f"ALTER TABLE saints ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
             st_cols = {r[1] for r in self.con.execute("PRAGMA table_info(stories)").fetchall()}
@@ -308,7 +309,7 @@ class DB:
         with self.lock:
             sets = ",".join(f"{k}=?" for k in f)
             self.con.execute(f"UPDATE saints SET {sets} WHERE id=?", [*f.values(), sid])
-            if any(k in f for k in ("name", "core", "aliases", "wikilabel", "ru_en", "description", "members")):
+            if any(k in f for k in ("name", "core", "aliases", "wikilabel", "ru_en", "description", "members", "called")):
                 cur = _row(self.con.execute("SELECT * FROM saints WHERE id=?", (sid,)).fetchone())
                 if cur:
                     self.con.execute("UPDATE saints SET search=? WHERE id=?", (self._search_blob(cur), sid))
@@ -322,7 +323,7 @@ class DB:
     @staticmethod
     def _search_blob(f: dict) -> str:
         parts = [f.get("name", ""), f.get("core", ""), f.get("aliases", ""), f.get("wikilabel", ""),
-                 f.get("ru_en", ""), f.get("members", "")]
+                 f.get("ru_en", ""), f.get("members", ""), f.get("called", "")]
         return search_forms(" ".join(p for p in parts if p))
 
     def add_feast(self, sid: int, month: int, day: int, label: str, source: str, commit: bool = True) -> None:
@@ -433,6 +434,8 @@ class DB:
                     upd[col] = a[col]
                     if src:
                         upd[src] = a.get(src, "")
+            if (a.get("gender"), b.get("gender")) == ("Female", "Male") and b["gender_src"] in ("name", "russian title"):
+                upd["gender"], upd["gender_src"] = "Female", a["gender_src"]        # ('Male' was only a guess)
             if not b.get("qid") and a.get("qid"):
                 upd.update(qid=a["qid"], enrich_state=a.get("enrich_state", 0), enriched_at=a.get("enriched_at", 0))
             if a.get("core") and b.get("core") and a["core"].lower() != b["core"].lower():
@@ -444,9 +447,11 @@ class DB:
             cats = [c for c in (b.get("categories", "") + a.get("categories", "")).split("|") if c]
             if cats:
                 upd["categories"] = "|" + "|".join(dict.fromkeys(cats)) + "|"
+            if called := " | ".join(dict.fromkeys(x for x in f"{b.get('called', '')} | {a.get('called', '')}".split(" | ") if x)):
+                upd["called"] = called
             sets = ",".join(f"{k}=?" for k in upd)
             self.con.execute(f"UPDATE saints SET {sets} WHERE id=?", [*upd.values(), keep])
-            if any(k in upd for k in ("aliases", "wikilabel", "ru_en", "members")):
+            if any(k in upd for k in ("aliases", "wikilabel", "ru_en", "members", "called")):
                 cur = _row(self.con.execute("SELECT * FROM saints WHERE id=?", (keep,)).fetchone())
                 if cur:
                     self.con.execute("UPDATE saints SET search=? WHERE id=?", (self._search_blob(cur), keep))
