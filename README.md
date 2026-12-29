@@ -37,6 +37,7 @@ F1 Home  F2 Search  F3 Focus  F4 Settings  P listen  ? Help  / search box  Esc t
   feasts, not saints; and centuries before Christ are shown as such.
 - At its first start 2.11 files your directory anew in the background, in a few minutes. Your saved saints stay, and
   so does what was looked up about each saint.
+- Quitting in the first seconds after the start no longer ends with an error now and then.
 
 ## What's new in 2.10.0
 

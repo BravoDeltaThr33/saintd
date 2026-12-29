@@ -882,6 +882,12 @@ class SaintDirectoryApp(App):
             graphics.kitty_forget_all(driver.write)
         self.exit()
 
+    def _handle_exception(self, error: Exception) -> None:
+        # The other pages are built in the background after the start. A page caught half built when saintd
+        # quits misses its widgets, which is no error to end with.
+        if not self._exit:
+            super()._handle_exception(error)
+
     def on_unmount(self) -> None:
         try:
             self.reader.shutdown()
