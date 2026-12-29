@@ -19,7 +19,7 @@ from textual.widgets import Tree
 from textual.widgets.markdown import MarkdownTableOfContents
 
 from .. import narration as N
-from ..article import MONTHS, old_calendar_civil, web_pages
+from ..article import MONTHS, full_date, old_calendar_civil, web_pages
 from ..db import LIFE_SOURCES
 from ..graphics import Headpiece, SaintIcon
 from ..net import Cancelled
@@ -55,7 +55,8 @@ def welcome(g: dict) -> str:
 SKIP_READING = ("at a glance", "commemorations", "also commemorated", "sources")
 SOURCE_NAMES = (("orthocal", "OCA Synaxarion"), ("htc", "Holy Trinity calendar"), ("htc-hymn", "Holy Trinity hymns"),
                 ("mystagogy", "Mystagogy"), ("isp-life", "Ispovednik life"),
-                ("isp-hymn", "Ispovednik hymns"), ("wikical", "Wikipedia calendar"), ("orthodoxwiki", "OrthodoxWiki"))
+                ("isp-hymn", "Ispovednik hymns"), ("wikical", "Wikipedia calendar"), ("orthodoxwiki", "OrthodoxWiki"),
+                ("cow", "Cloud of Witnesses"), ("hagioi", "hagioi"))
 
 
 class ArticleDocument(Markdown):
@@ -273,6 +274,12 @@ class FocusPane(LazyPage, Vertical):
             civil = old_calendar_civil(m0, d0)
             out.append(("Feast", " · ".join(days)))
             out.append(("Old Calendar" if cal != "old" else "Civil date", f"{civil} (civil)"))
+        elif not info["moves"] and s["kind"] in ("saint", "group"):
+            out.append(("Feast", "no day recorded"))
+        if info["moves"]:
+            m = info["moves"]
+            out.append(("Feast", m["title"] + (f", {m['when']}" if m["when"] else "")))
+            out.append(("Next", full_date(m["next"])))
         if info["lived"]:
             out.append(("Lived", info["lived"]))
         if info["where"]:
@@ -698,12 +705,7 @@ class FocusPane(LazyPage, Vertical):
                 return
             ctx = self.app.ctx
             s = ctx.db.get_saint(self.sid) if self.sid else None
-            same = []
-            if s:
-                fs = ctx.db.feasts(s["id"])
-                if fs:
-                    main = next((f for f in fs if not f["label"]), fs[0])
-                    same = [x["id"] for x in ctx.db.saints_on(main["month"], main["day"])]
+            same = [x["id"] for x in ctx.articles.same_day(s)[1]] if s else []
             self.post_message(OpenSaint(sid, context=same or [sid], origin=self.origin))
         elif href.startswith("http"):
             ev.prevent_default()

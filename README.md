@@ -2,8 +2,8 @@
 
 A retro, earthy terminal guide to the saints of the Eastern Orthodox Church, for Linux, macOS and Windows.
 
-saintd builds a local directory of **~10,500 saints and groups** from free public sources and opens each one like a
-page of the Synaxarion: **icon**, **Life**, **troparion and kontakion**, **history**, the feast days on the New and
+saintd builds a local directory of **about 9,200 saints and groups** from free public sources and opens each one like
+a page of the Synaxarion: **icon**, **Life**, **troparion and kontakion**, **history**, the feast days on the New and
 Old Calendars and the saints who share them, all of which it can **read aloud**. **Home** is a Church calendar
 dashboard with each day's typikon sign, fast, readings and saints. Everything is in English, translated where needed.
 Icons are true images in a gilded kiot where the terminal can show them (Kitty, Ghostty, iTerm2, WezTerm, Konsole,
@@ -22,9 +22,22 @@ F1 Home  F2 Search  F3 Focus  F4 Settings  P listen  ? Help  / search box  Esc t
 | **The icon view (V)** | **Settings** |
 | ![Icon view](docs/iconview.png) | ![Settings](docs/settings.png) |
 
-## What's new in 2.10.1
+## What's new in 2.11.0
 
-- **The Settings screenshot** above now shows the web window's switches under **Display & Pictures**.
+- **165 more saints**, which none of the calendars lists, from two open collections, [Cloud of
+  Witnesses](https://orthodoxsaintfinder.com/) and [hagioi](https://hagioi.app/en/), each with a short life: 74 of the
+  Old Testament, from Adam and Eve to Esther, Desert Fathers, and saints and New Martyrs of Greece, the Balkans and
+  Asia Minor.
+- **Feasts that move.** Saints kept on a day counted from Pascha, or on the Sunday nearest a date, such as the Sunday
+  of the Holy Forefathers, stand on Home on the right day of each year, and Focus gives the next one.
+- **Each saint once, and on a page of their own.** Saints of the same name no longer share a page (Gregory the
+  Theologian stood under his father, John Kochurov under John the Russian), and some 1,400 saints and groups that had
+  two pages or more have one. So the directory is smaller, about 9,200 saints and groups, and holds more saints.
+- Names that Wikipedia's calendar gives in a list below another line are read too; church dedications and councils are
+  feasts, not saints; and centuries before Christ are shown as such.
+- At its first start 2.11 files your directory anew in the background, in a few minutes. Your saved saints stay, and
+  so does what was looked up about each saint.
+- Quitting in the first seconds after the start no longer ends with an error now and then.
 
 ## What's new in 2.10.0
 
@@ -39,12 +52,13 @@ F1 Home  F2 Search  F3 Focus  F4 Settings  P listen  ? Help  / search box  Esc t
   and how to install it, and `./install.sh` offers the ones this computer lacks (w3m, w3m's picture add-on, an audio
   player, tkinter, a voice when Piper could not be added) and installs them if you say yes.
 
-Earlier: **2.9** the saint's pages on the web, less kept from other sites, public-domain voices first and new
-screenshots; **2.8.3** the gilded kiot credited; **2.8.2** credits in the Help and here, and the licences of everything
-inside saintd.exe; **2.8.1** every key, button and setting checked against the Help, the status bar and this README;
-**2.8** the Ispovednik calendar, and clearer English names from the Russian calendars; **2.7** the best pictures in
-every terminal, and truer colours; **2.6** saintd.exe and `saintd --window`; **2.5** macOS and Windows; **2.4** more
-saints, from Wikidata; **2.3** the eagle of the Church of Greece and the gilded kiot.
+Earlier: **2.10.1** a newer Settings screenshot; **2.9** the saint's pages on the web, less kept from other sites,
+public-domain voices first and new screenshots; **2.8.3** the gilded kiot credited; **2.8.2** credits in the Help and
+here, and the licences of everything inside saintd.exe; **2.8.1** every key, button and setting checked against the
+Help, the status bar and this README; **2.8** the Ispovednik calendar, and clearer English names from the Russian
+calendars; **2.7** the best pictures in every terminal, and truer colours; **2.6** saintd.exe and `saintd --window`;
+**2.5** macOS and Windows; **2.4** more saints, from Wikidata; **2.3** the eagle of the Church of Greece and the gilded
+kiot.
 
 ## Install
 
@@ -158,8 +172,9 @@ bar (**← →** move, **↓** steps in) and the status bar shows as many of the
   hymns); a Saint of the Day; the Gospel and Epistle in full. From 120×30 it fills the window in three columns.
 - **Search:** by name or part of one, in any alphabet or spelling (*Серафим* or *Σεραφείμ* finds Seraphim,
   *athanasios* Athanasius, *cyril* Kirill), with filters for feast month or day, gender, century, country, kind
-  (Martyr, Hieromartyr, Monastic, Hierarch, Royal, Fool-for-Christ, Unmercenary…) and saved saints. ✦ marks a Life or
-  article, ★ a saved saint; wide terminals show a preview beside the results.
+  (Martyr, Hieromartyr, Monastic, Hierarch, Royal, Fool-for-Christ, Unmercenary…) and saved saints. A saint whose
+  feast moves is found by its date this year. ✦ marks a Life or article, ★ a saved saint; wide terminals show a
+  preview beside the results.
 - **Focus:** one saint: a header card with the icon and every fact, then the Life, Hymns, History (translated if
   needed), commemorations, the saints who share the day (click to open) and every source with its licence; **O**
   opens the saint's pages on the web. Wide terminals put the hymns, feast days and sources beside the Life.
@@ -270,15 +285,17 @@ No API keys and no subscriptions. Non-English sources are translated.
 | [Mystagogy Resource Center](https://www.johnsanidopoulos.com/) (John Sanidopoulos) | For saints the calendars give no life, especially Greek saints and New Martyrs: the opening paragraph of a post on the saint, with a link to the whole post, and its icon | © its author; only the opening is kept; credited and linked |
 | [OrthodoxWiki](https://orthodoxwiki.org/) | The History when Wikipedia has no article (always listed in Sources when it has one), and icons | GFDL / CC BY-SA 2.5; pictures as given for each file |
 | [Wikidata](https://www.wikidata.org/) | Gender, dates, birthplace and country, English names, the saint's picture, Wikipedia links; Orthodox saints with a feast day that no calendar lists | CC0 |
+| [Cloud of Witnesses](https://orthodoxsaintfinder.com/) ([data](https://github.com/SimplyThomas/orthodox-saints), Thomas Krug and contributors) | 124 saints no calendar lists, and their short lives: the Old Testament figures of the Sunday of the Holy Forefathers, Desert Fathers, saints of the Balkans and Asia Minor. They come with saintd | CC0 |
+| [hagioi](https://hagioi.app/en/) ([data](https://github.com/thekyria/hagioi), Theodoros Kyriakidis) | 41 saints no calendar lists, and their short lives: mostly local saints of Greece. They come with saintd | MIT, © 2025 Theodoros Kyriakidis |
 | [Wikipedia](https://www.wikipedia.org/) (English, others translated) | The History | CC BY-SA 4.0 |
 | [Wikimedia Commons](https://commons.wikimedia.org/) | Icons (the saint's Wikidata picture) | As given for each file |
 | Translator of your choice | Non-English articles and Russian lives | See below |
 
-A saint several calendars keep under different titles becomes one entry (on the same day, or on another day where the
-Ispovednik calendar files the saint apart), and Russian names read as English ("Xenia (Eusebia) of Mylasa", "Olga
-(Helen)"). The saints only Wikidata lists are mostly 20th-century New Martyrs and monastics and hierarchs of Russia,
-Georgia, Greece and Romania; saints the Catholic Church canonized after the Schism, and those of the Oriental
-churches, the Old Believers and the Old Calendarists, are left out.
+A saint several calendars keep under different titles or on different days becomes one entry; saints of a like name
+are told apart by title, surname, place, companions and dates. Russian names read as English ("Xenia (Eusebia) of
+Mylasa", "Olga (Helen)"). The saints only Wikidata lists are mostly 20th-century New Martyrs and monastics and
+hierarchs of Russia, Georgia, Greece and Romania; saints the Catholic Church canonized after the Schism, and those of
+the Oriental churches, the Old Believers and the Old Calendarists, are left out.
 
 **Lives:** opening a saint asks every source at once and shows each answer as it arrives. The calendars' namesakes are
 told apart by name, place, title and rank, and a Mystagogy post is used only if it is a life whose title names the
@@ -287,8 +304,9 @@ are kept, so the saint opens instantly next time (**R** looks again); **Settings
 Many saints really are known only by name, rank and day, and their page says so; for a saint of the Russian calendar
 it links the saint's page on Azbuka Very, which often has a life in Russian.
 
-**Feast days** are church dates: Old Calendar (Julian) churches keep each one 13 days later on the civil calendar.
-Home and Focus show both; pick your calendar in Settings.
+**Feast days** are church dates: Old Calendar (Julian) churches keep each fixed one 13 days later on the civil
+calendar. Home and Focus show both; pick your calendar in Settings. A feast that moves, kept on a day counted from
+Pascha or on the Sunday nearest a date, is worked out for each year.
 
 **Translation:** Russian calendar entries are always put into English with a built-in glossary of church titles and
 names; whole non-English articles and Russian lives go to the translator chosen in **Settings → Translation**:
@@ -374,12 +392,13 @@ pip install -e .
 saintd
 ```
 
-The code is in `saintd/`: the sources and the build (`sources.py`, `sync.py`, `wikical.py`, `wdsaints.py`,
-`ispovednik.py`, `lives.py`, `htc.py`, `owiki.py`, `icons.py`, `db.py`, `net.py`), language (`translate.py`, `ru.py`,
-`heuristics.py`), the Church calendar (`paschalion.py`), the interface (`ui/`, `saintd.tcss`, `article.py`,
-`browse.py`, `themes.py`), pictures (`term.py`, `graphics.py`, `mosaic.py`, `palette.py`, `art.py`, `eagle.py`, `assets/`), reading
-aloud (`tts.py`, `piper_worker.py`, `narration.py`), what differs between Linux, macOS and Windows (`system.py`), and
-saintd's own window (`window/`: a Textual driver feeding a small terminal, painted with Pillow into a tkinter window).
+The code is in `saintd/`: the sources and the build (`sources.py`, `sync.py`, `match.py`, `renew.py`, `addenda.py`,
+`wikical.py`, `wdsaints.py`, `ispovednik.py`, `lives.py`, `htc.py`, `owiki.py`, `icons.py`, `db.py`, `net.py`),
+language (`translate.py`, `ru.py`, `heuristics.py`), the Church calendar (`paschalion.py`), the interface (`ui/`,
+`saintd.tcss`, `article.py`, `browse.py`, `themes.py`), pictures (`term.py`, `graphics.py`, `mosaic.py`, `palette.py`,
+`art.py`, `eagle.py`, `assets/`), reading aloud (`tts.py`, `piper_worker.py`, `narration.py`), what differs between
+Linux, macOS and Windows (`system.py`), and saintd's own window (`window/`: a Textual driver feeding a small terminal,
+painted with Pillow into a tkinter window).
 The GitHub Actions check builds `saintd.exe` with PyInstaller on Windows, with `THIRD-PARTY-NOTICES.txt` gathered from
 the licences of everything it holds, starts it, checks its window's picture, and attaches both to each published
 release.
@@ -391,7 +410,7 @@ saintd is built from the work of many others. The Help (**?**) holds the same cr
 - **Saints, calendars, lives, hymns and icons:** the sources in [Where the information comes
   from](#where-the-information-comes-from), under their own terms. Each saint's page in Focus lists the sources of
   what it shows, with their licences and links, and names the source of its icon; **Settings** shows every source's
-  terms.
+  terms. The saints that come with saintd, and hagioi's licence, are in [addenda.py](saintd/addenda.py).
 - **The double-headed eagle** is the one on the flag of the Church of Greece, as [drawn by F l a n k e r on Wikimedia
   Commons](https://commons.wikimedia.org/wiki/File:Flag_of_the_Greek_Orthodox_Church.svg), in the public domain. The
   three-bar cross, the icon blank and the colour-block pictures are drawn by saintd's own code.

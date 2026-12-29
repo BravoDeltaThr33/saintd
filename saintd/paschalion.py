@@ -1,5 +1,6 @@
 """The Church year, worked out locally: the date of Pascha, the twelve great
-feasts and the other great feasts, and the four fasting seasons — on the New
+feasts and the other great feasts, the four fasting seasons, and the days that
+move with Pascha or the week on which some saints are kept — on the New
 (Revised Julian) or the Old (Julian) calendar, as civil dates."""
 
 from __future__ import annotations
@@ -61,10 +62,62 @@ MOVEABLE = [
     (56, "All Saints", "feast"),
 ]
 
+SATURDAY, SUNDAY = 5, 6
+# the days that move on which saints are kept (saints.moves): what each is called, when it falls (if its
+# name does not say), and its rule: days from Pascha, or the first such weekday from a church day on
+MOVING: dict[str, tuple[str, str, int | tuple[int, int, int]]] = {
+    "bright-wednesday": ("Bright Wednesday", "three days after Pascha", 3),
+    "myrrh-bearers": ("the Sunday of the Myrrh-bearing Women", "the second after Pascha", 14),
+    "council-1": ("the Sunday of the Fathers of the First Ecumenical Council", "the sixth after Pascha", 42),
+    "all-saints": ("the Sunday of All Saints", "the first after Pentecost", 56),
+    "matthew-2": ("the second Sunday after Pentecost", "", 63),
+    "corinth": ("the Sunday between February 13 and 19", "", (2, 13, SUNDAY)),
+    "before-annunciation": ("the Sunday before the Annunciation", "March 18 to 24", (3, 18, SUNDAY)),
+    "may-saturday": ("the first Saturday of May", "", (5, 1, SATURDAY)),
+    "may-sunday": ("the first Sunday of May", "", (5, 1, SUNDAY)),
+    "council-4": ("the Sunday of the Fathers of the Fourth Ecumenical Council", "July 13 to 19", (7, 13, SUNDAY)),
+    "after-dormition": ("the Sunday after the Dormition", "August 16 to 22", (8, 16, SUNDAY)),
+    "before-cross": ("the Sunday before the Exaltation of the Cross", "September 7 to 13", (9, 7, SUNDAY)),
+    "october-sunday": ("the first Sunday of October", "", (10, 1, SUNDAY)),
+    "council-7": ("the Sunday of the Fathers of the Seventh Ecumenical Council", "October 11 to 17", (10, 11, SUNDAY)),
+    "forefathers": ("the Sunday of the Holy Forefathers", "December 11 to 17", (12, 11, SUNDAY)),
+}
+
 
 def _civil(year: int, month: int, day: int, calendar: str) -> dt.date:
     d = dt.date(year, month, day)
     return d + dt.timedelta(days=JULIAN_OFFSET) if calendar == "old" else d
+
+
+def moving_day(key: str, year: int, calendar: str = "new") -> dt.date:
+    """The civil date of a day that moves, in a year."""
+    rule = MOVING[key][2]
+    if isinstance(rule, int):
+        return pascha(year) + dt.timedelta(days=rule)
+    month, day, weekday = rule
+    first = _civil(year, month, day, calendar)
+    return first + dt.timedelta(days=(weekday - first.weekday()) % 7)
+
+
+def moving_on(day: dt.date, calendar: str = "new") -> list[str]:
+    """The days that move which fall on a civil date."""
+    return [key for key in MOVING if moving_day(key, day.year, calendar) == day]
+
+
+def moving_in(year: int, month: int | None, day: int | None, calendar: str = "new") -> list[str]:
+    """The days that move which fall, in a year, in a month or on a day of the church calendar (None: any)."""
+    out = []
+    for key in MOVING:
+        d = moving_day(key, year, calendar) - dt.timedelta(days=JULIAN_OFFSET if calendar == "old" else 0)
+        if month in (None, d.month) and day in (None, d.day):
+            out.append(key)
+    return out
+
+
+def next_moving(key: str, after: dt.date, calendar: str = "new") -> dt.date:
+    """The next time a day that moves comes round (today, if it is today)."""
+    this = moving_day(key, after.year, calendar)
+    return this if this >= after else moving_day(key, after.year + 1, calendar)
 
 
 def year_events(year: int, calendar: str = "new") -> list[Event]:
@@ -127,4 +180,4 @@ def season(day: dt.date, calendar: str = "new") -> str:
     return ""
 
 
-__all__ = ["Event", "pascha", "season", "upcoming", "year_events"]
+__all__ = ["Event", "MOVING", "moving_day", "moving_in", "moving_on", "next_moving", "pascha", "season", "upcoming", "year_events"]

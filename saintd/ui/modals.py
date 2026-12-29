@@ -69,7 +69,7 @@ The Home keys also work while the cursor is on the tab column.
 In the search box every letter and sign is typed into the search (so **P**, **F**, **?** and the
 reading keys are letters there): press **↓** or **Enter** to reach the results, or **Esc** for the tab
 column, and the keys work again. On wide terminals a preview of the highlighted saint is shown beside
-the results.
+the results. Choosing a feast month or day also finds the saints whose feast moves to it this year.
 
 ## Focus
 
@@ -119,6 +119,7 @@ voice and the speed in **Settings → Voice & Reading aloud**: {engines}.
 | **Confessor** | Suffered for the faith but was not put to death |
 | **Hierarch** | A saintly bishop (Basil the Great, Nicholas of Myra) |
 | **Righteous** | A holy person who lived "in the world": the Old Testament righteous, holy lay people and married priests (John of Kronstadt) |
+| **Forefathers** | The ancestors of Christ and the righteous of the Old Testament, from Adam and Eve on, kept together on the Sunday of the Holy Forefathers |
 | **Unmercenary** | A physician who healed without payment (Cosmas and Damian, Panteleimon) |
 | **Fool-for-Christ** | Hid holiness behind seeming madness (Xenia of Petersburg, Basil of Moscow) |
 | **Passion-bearer** | Accepted a violent death in the spirit of Christ (Boris and Gleb, the Royal Martyrs) |
@@ -128,6 +129,7 @@ voice and the speed in **Settings → Voice & Reading aloud**: {engines}.
 | **Typikon signs** | The rank of a day's service: {rank6} great feast, {rank5} vigil, {rank4} polyeleos, {rank3} doxology, {rank2} six stichera; {fast} a fast day |
 | **Synaxis** | A gathering in honour of a saint or of many saints together |
 | **Translation / Uncovering of relics** | Feasts of moving, or finding, a saint's relics |
+| **A feast that moves** | Kept on a day counted from Pascha (All Saints) or on the Sunday nearest a date (the Holy Forefathers, December 11 to 17), so its date changes from year to year; Focus gives the next one |
 | **New / Old Calendar** | Churches on the Revised Julian (New) calendar keep fixed feasts on the civil date; Old Calendar (Julian) churches keep them 13 days later |
 """
 

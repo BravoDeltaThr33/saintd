@@ -3,6 +3,7 @@ every source available, and finds the saint's icon."""
 
 from __future__ import annotations
 
+import datetime as dt
 import html as _html
 import re
 import threading
@@ -16,8 +17,9 @@ from . import heuristics as H
 from . import htc, icons, owiki
 from . import ispovednik as IS
 from . import lives as L
+from . import paschalion
 from . import sources as S
-from .db import DB, LIFE_SOURCES, hymns_of, loads, str_to_cats
+from .db import DB, FULL_LIVES, LIFE_SOURCES, SHORT_LIVES, hymns_of, loads, str_to_cats
 from .net import Cancelled, Http, NetError
 from .text import has_cyrillic, html_to_markdown, md_escape, strip_foreign_script
 from .translate import TranslationError, Translator
@@ -41,6 +43,13 @@ LIFE_HEADINGS = {
     "htc": "From the Holy Trinity Calendar",
     "mystagogy": "From the Mystagogy Resource Center",
     "isp-life": "From the Ispovednik Calendar",
+    "cow": "From Cloud of Witnesses",
+    "hagioi": "From hagioi",
+}
+# the collections of saints whose short lives saintd brings along (addenda.py): what they are, and their terms
+COLLECTIONS = {
+    "cow": ("Cloud of Witnesses", "an open collection of the saints by Thomas Krug and contributors", "CC0 1.0"),
+    "hagioi": ("hagioi", "an open map of the saints by Theodoros Kyriakidis", "MIT licence, © 2025 Theodoros Kyriakidis"),
 }
 
 
@@ -51,6 +60,19 @@ def date_label(month: int, day: int) -> str:
 def old_calendar_civil(month: int, day: int) -> str:
     d = S.church_to_civil(month, day)
     return f"{MONTHS[d.month - 1]} {d.day}"
+
+
+def moving_feast(s: dict, calendar: str) -> dict | None:
+    """The day a saint is kept on, when it moves: what it is called, when it falls, and when next."""
+    if s.get("moves") not in paschalion.MOVING:
+        return None
+    name, when, _rule = paschalion.MOVING[s["moves"]]
+    return {"name": name, "title": name[:1].upper() + name[1:], "when": when,
+            "next": paschalion.next_moving(s["moves"], dt.date.today(), calendar)}
+
+
+def full_date(d: dt.date) -> str:
+    return f"{MONTHS[d.month - 1]} {d.day}, {d.year}"
 
 
 def wiki_to_markdown(text: str, base_level: int = 3) -> str:
@@ -322,7 +344,7 @@ class ArticleBuilder:
             return False
         stories = self.db.stories(s["id"])
         has_hymns = any(st["source"] == "htc-hymn" for st in stories)
-        lives = {st["source"] for st in stories if st["source"] in LIFE_SOURCES and st["source"] != "isp-life"}
+        lives = {st["source"] for st in stories if st["source"] in FULL_LIVES and st["source"] != "isp-life"}
         english_life = bool(lives & {"orthocal", "htc"})          # a Mystagogy post is kept as its opening only
         if has_hymns and english_life:
             self.db.mark_looked(s["id"], "isp")
@@ -533,9 +555,18 @@ class ArticleBuilder:
         if s.get("wikilabel") and s["wikilabel"].lower() not in s["name"].lower():
             sub = f"{s['wikilabel']} — {sub}" if sub else s["wikilabel"]
         return {"name": s["name"], "subtitle": (sub[:1].upper() + sub[1:]) if sub else "",
-                "feasts": days, "lived": lived_line(s), "where": where,
+                "feasts": days, "moves": moving_feast(s, self.cfg["calendar"]), "lived": lived_line(s), "where": where,
                 "kinds": str_to_cats(s["categories"]), "icon_credit": s.get("icon_credit") or "",
                 "linked": s["enrich_state"] == 1}
+
+    def same_day(self, s: dict, feasts: list[dict] | None = None) -> tuple[str, list[dict]]:
+        """A saint's main feast day, and the saints kept on it (the saint too)."""
+        feasts = self.db.feasts(s["id"]) if feasts is None else feasts
+        if feasts:
+            main = next((f for f in feasts if not f["label"]), feasts[0])
+            return date_label(main["month"], main["day"]), self.db.saints_on(main["month"], main["day"])
+        moves = moving_feast(s, self.cfg["calendar"])
+        return (moves["name"], self.db.saints_moving([s["moves"]])) if moves else ("", [])
 
     # ------------------------------------------------------------ compose
     def compose(self, s: dict, art: dict | None, title: bool = True) -> str:
@@ -582,6 +613,12 @@ class ArticleBuilder:
         out = []
         # ---------------------------------------------------- at a glance
         rows: list[tuple[str, str]] = []
+        moves = moving_feast(s, cal)
+        if moves:
+            rows.append(("Feast day", moves["title"] + (f", {moves['when']}" if moves["when"] else "")))
+            rows.append(("Next", full_date(moves["next"])))
+        elif not feasts and s["kind"] in ("saint", "group"):
+            rows.append(("Feast day", "none recorded"))
         if feasts:
             ordered = sorted(feasts, key=lambda f: (bool(f["label"]), f["month"], f["day"]))
             days, labels = [], []                    # in the same order as the feast days
@@ -674,6 +711,11 @@ class ArticleBuilder:
                         out.append(f"*Machine-translated from the Russian {what} in the Ispovednik Orthodox Calendar "
                                    f"using {backend}. Names may differ slightly from customary English forms.{cut}"
                                    f"{link}*")
+                    out.append("")
+                    out.append(html_to_markdown(st["html"]))
+                elif src in SHORT_LIVES:
+                    name, what, _terms = COLLECTIONS[src]
+                    out.append(f"*A short life from {name}, {what}.*")
                     out.append("")
                     out.append(html_to_markdown(st["html"]))
                 done_heading.add(src)
@@ -799,7 +841,7 @@ class ArticleBuilder:
         parts.append(('history', _lines(out)))
         out = []
         # ---------------------------------------------------- feast list
-        if feasts:
+        if feasts or moves:
             out.append("## Commemorations")
             out.append("")
             seen2 = set()
@@ -814,14 +856,21 @@ class ArticleBuilder:
                     line += " (kept on February 28 in non-leap years)"
                 line += f" · Old Calendar churches keep it on {old_calendar_civil(f['month'], f['day'])} (civil)"
                 out.append(line)
+            if moves:
+                new, old = (paschalion.next_moving(s["moves"], dt.date.today(), c) for c in ("new", "old"))
+                line = f"- **{moves['title']}**" + (f" — {moves['when']}" if moves["when"] else "")
+                line += f" · next on {full_date(new)}"
+                if old != new:
+                    line += f"; Old Calendar churches keep it on {full_date(old)} (civil)"
+                out.append(line)
             out.append("")
             # the saints who share the main feast day
-            main = next((f for f in feasts if not f["label"]), feasts[0])
-            same = [x for x in self.db.saints_on(main["month"], main["day"]) if x["id"] != s["id"]][:14]
+            on, same = self.same_day(s, feasts)
+            same = [x for x in same if x["id"] != s["id"]][:14]
             if same:
                 parts.append(("commemorations", _lines(out)))
                 out = []
-                out.append(f"## Also Commemorated on {date_label(main['month'], main['day'])}")
+                out.append(f"## Also Commemorated on {on}")
                 out.append("")
                 for x in same:
                     out.append(f"- [{md_link_text(x['name'])}](saint:{x['id']})")
@@ -844,6 +893,11 @@ class ArticleBuilder:
             if st["source"] == "mystagogy":
                 out.append(f"- **Mystagogy Resource Center** (John Sanidopoulos) — the opening of "
                            f"“{st['title']}”; the whole post: {st['url']}")
+        for src in SHORT_LIVES:
+            st = next((x for x in lives if x["source"] == src), None)
+            if st:
+                name, what, terms = COLLECTIONS[src]
+                out.append(f"- **{name}** — {what}: the short life ({terms}) — {st['url']}")
         if s.get("az_slug"):
             out.append(f"- **Azbuka Very** — Russian church calendar, from the day feed it offers to other sites, "
                        f"translated; the saint's page: {L.AZBYKA_DAYS}{s['az_slug']}")
@@ -991,6 +1045,10 @@ def web_pages(s: dict, art: dict | None, stories: list[dict], isp_page: str = ""
     if s.get("az_slug"):
         add("Azbuka Very — the saint's page (in Russian)", L.AZBYKA_DAYS + s["az_slug"])
     add("Ispovednik Orthodox Calendar — the saint's page (in Russian)", isp_page)
+    for st in by.get("cow", []):
+        add("Cloud of Witnesses — the saint's page", st["url"])
+    for st in by.get("hagioi", []):
+        add("hagioi — the map of the saints", st["url"])
     if s.get("qid"):
         add(f"Wikidata — {s['qid']}", f"https://www.wikidata.org/wiki/{s['qid']}")
     return out

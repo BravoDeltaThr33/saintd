@@ -30,12 +30,24 @@ _ABBREV: list[tuple[str, str]] = [
     (r"\bApostles of (?:the )?(?:70|Seventy)\b", "Apostles of the Seventy"),
     (r"\bConstantinopole\b", "Constantinople"),
     (r"\bPats\.\s*", "Patriarchs of "),
+    # 'Second translation of the holy relics (1470) of', 'Discovery of the relics of', 'Finding of the head of'
+    (r"(?i)^(?:(?:the|first|second|third)\s+(?:and\s+(?:second|third)\s+)?)*(?:(?:uncovering|glorification)\s+and\s+)?"
+     r"(?:translations?|transfer|passage|reburial|incineration)\s+(?:to\s+\w+\s+)?of\s+(?:the\s+)?"
+     r"(?:(?:holy|sacred|precious|honou?rable)\s+)*(?:relic\w*|skull)\s+(?:\([^()]*\)\s*)?of\s+",
+     "Translation of the Relics of "),
+    (r"(?i)^(?:(?:the|first|second|third)\s+(?:and\s+(?:second|third)\s+)?)*"
+     r"(?:uncovering|finding|discovery|opening)s?\s+of\s+(?:the\s+)?(?:(?:holy|sacred|precious|honou?rable)\s+)*"
+     r"(?:relic\w*|head(?=\s+of\s+(?!(?:[\w.]+\s+){0,4}(?:john|baptist|forerunner)\b)))"
+     r"\s+(?:\([^()]*\)\s*)?of\s+", "Uncovering of the Relics of "),
+    (r"(?i)^(?:(?:first|second)\s+(?:and\s+second\s+)?)?(?:glorification|canoni[sz]ation)s?\s+of\s+(?:the\s+)?",
+     "Glorification of "),
 ]
 _ABBREV_RX = [(re.compile(a), b) for a, b in _ABBREV]
 
 
 def expand(name: str) -> str:
     n = re.sub(r"\s+", " ", (name or "").strip()).strip(' ".;')
+    n = re.sub(r"^(\S.{10,}\S) \1$", r"\1", n)              # (one of orthocal's titles says it all twice)
     for rx, rep in _ABBREV_RX:
         n = rx.sub(rep, n)
     n = n.replace("Metropolitan of Moscow and Apostle", "Metropolitan of Moscow, Apostle")
@@ -61,7 +73,13 @@ _HONORIFIC = [
 ]
 _HONORIFIC_RX = [(re.compile(a), b) for a, b in _HONORIFIC]
 _OCCASION_HEAD = re.compile(r"^(?:Repose of|Translation of the Relics of|Uncovering of the Relics of|Relics of|"
-                            r"Uncovering of the relics(?: \([^)]*\))? of|Finding of the relics of)\s+", re.I)
+                            r"Uncovering of the relics(?: \([^)]*\))? of|Finding of the relics of|"
+                            r"Glorification of|Burial of)\s+", re.I)
+
+
+def without_occasion(name: str) -> str:
+    """'Uncovering of the Relics of Venerable Herman of Solovki' -> 'Venerable Herman of Solovki'."""
+    return _OCCASION_HEAD.sub("", name)
 
 
 def display_name(title: str) -> str:
@@ -72,14 +90,14 @@ def display_name(title: str) -> str:
     'Julian the Martyr' -> 'Martyr Julian'."""
     n = expand(title)
     n = n.split(";")[0]
-    n = _OCCASION_HEAD.sub("", n)
+    n = without_occasion(n)
     n = re.sub(r"\s*\([^()]*\d[^()]*\)", "", n)            # years and calendar notes
     n = re.sub(r"\s*\((?:[A-Z][a-z]+\.? )?OC\)", "", n)
     n = re.sub(r"\s+", " ", n).strip(" ,.")
     for rx, rep in _HONORIFIC_RX:
         n = rx.sub(rep, n)
     m = re.match(r"^(.*?)\s+the\s+(?:Holy\s+)?(New[- ]Martyrs?|Martyrs?|Hieromartyrs?|Great-?martyrs?)\b(.*)$", n)
-    if m and not re.match(r"^(?:Martyr|Hieromartyr|Great-martyr|New Martyr|St|Venerable|Righteous)\b", n):
+    if m and not re.match(r"^(?:Martyr|Hieromartyr|Great-martyr|New Martyr|St|Venerable|Righteous|(?:The )?Synaxis)\b", n):
         title_word = m.group(2).replace("-", " ").title().replace("New Martyr", "New Martyr")
         n = f"{title_word} {m.group(1)}{m.group(3)}"
     n = re.sub(r"\s+,", ",", n)
@@ -93,13 +111,22 @@ _LEAD = re.compile(
     r"^(?:(?:our|holy|the|venerable|righteous|blessed|st|saint|saints|great|god-?bearing|"
     r"godbearing|most|new|hieromartyrs?|martyrs?|monk-?martyrs?|nun-?martyrs?|virgin-?martyrs?|"
     r"greatmartyrs?|great-?martyrs?|prophets?|prophetess|apostles?|evangelists?|hierarchs?|"
-    r"confessors?|fathers?|mothers?|among|right-believing|great-?prince|prince|princess|pious|"
-    r"passion-?bearers?|passionbearers?|equal-to-the-apostles|monk|nun|abbot|abbess|elder|"
-    r"wonderworker|protomartyr|forefather|myrrh-?bearer|and|praised|unmercenar\w*|physicians?|"
-    r"repose of|translation of the relics of|uncovering of the relics of|relics of|"
-    r"commemoration of|synaxis of|virgin[\s-]+martyrs?)\b[\s,-]*)+",
+    r"(?:hiero-?)?confessors?|fathers?|mothers?|among|right-believing|great-?prince|prince|princess|pious|"
+    r"passion-?bearers?|passionbearers?|equals?-to-the-apostles|monk|nun|abbot|abbess|elder|"
+    r"wonderworkers?|protomartyr|forefather|myrrh-?bearer|and|praised|unmercenar\w*|physicians?|"
+    r"glorious|illustrious|all-?(?:praised|laudable)|victory-?bearer|newly-revealed|first[\s-]+martyr|"
+    r"wom[ae]n|virgins?|child(?:ren)?|archdeacon|martyrdom of|"
+    r"repose of|translation of the relics of|uncovering of the relics of|relics of|glorification of|burial of|"
+    r"(?:removal|burning|incineration|return|transfer) of the (?:\w+ )?relics of|birth(?:day)? of|slaying of|massacre of|"
+    r"commemoration of|synaxis of|virgin[\s-]+martyrs?)\b[\s,/-]*)+",
     re.I,
 )
+
+
+def without_titles(name: str) -> str:
+    """A title without the honorifics and the occasion it begins with: 'Translation of the Relics of
+    Venerable Cyrus and John' -> 'Cyrus and John'."""
+    return _LEAD.sub("", re.sub(r"\s+", " ", re.sub(r"\([^()]*\)", " ", expand(name))).strip()) or name
 
 
 def core_name(name: str) -> str:
@@ -152,24 +179,38 @@ _FEAST = re.compile(
     r"the Forerunner)|Annunciation|Dormition|Transfiguration|Exaltation|Elevation of|Meeting of|"
     r"Entry of|Protection|Pokrov|Circumcision|Forefeast|Afterfeast|Leave-?taking|Eve of|"
     r"Synaxis of the Most-?Holy Theotokos|Conception (?:by|of)|Church New Year|Image of Christ|"
-    r"Procession of|Founding of|Finding (?:of )?the Precious Cross|Placing of|Fall of Constantinople|"
+    r"Procession of|Founding of|(?:Finding|Uncovering) (?:of )?the Precious Cross|Placing of|Fall of Constantinople|"
     r"Ecumenical Council|Veneration of the Magi|Flight into Egypt|Shepherds who saw|Beheading of|"
-    r"Honorable Head|Head of St John|Precious Robe|Sign of the Precious Cross|Lifegiving Cross|"
+    r"(?:Honorable|Precious) Head|Head of (?:St|Saint) John|Precious Robe|Sign of the Precious Cross|Lifegiving Cross|"
     r"Holy Sepulchre|Resurrection|Pentecost|Ascension|Robe of|Sash of|Belt of|Veil of|"
     r"Great Canon|Akathist|Royal Hours|Memorial Saturday|Triodion|Great Fast|All Saints|"
     r"Holy Spirit|Life-?Giving Spring|Miracle|Apparition|Earthquake|canonization)\b",
     re.I,
 )
-_ICON = re.compile(r"\bIcons?\b", re.I)
-_ANGEL = re.compile(r"\b(Archangels?|Bodiless Powers|Angels)\b", re.I)
+_ICON = re.compile(r"\bIcons?\b|^(?:The )?(?:Most[- ]Holy )?(?:Lady )?(?:Theotokos|Panagia)\b", re.I)
+_ANGEL = re.compile(r"\b(Archangels?|Bodiless Powers|Angels)\b(?! (?:Monastery|Convent|Skete|Church))", re.I)
 _SAINTLY = re.compile(
     r"\b(St|Saint|Venerable|Blessed|Righteous|Hieromartyr|Martyr|Holy|Apostle|Prophet|Hierarch)\b", re.I
 )
-_MEMORIAL_HEAD = re.compile(r"^(Repose of|Commemoration of an?)\s+(.*)$", re.I)
+_HOLY_HOUSE = re.compile(r"\bof (?:the )?(?:Holy|Saint|St)\b[^,]*?\b(?:Monastery|Convent|Skete|Church|Lavra|Cathedral)\b")
+_MEMORIAL_HEAD = re.compile(r"^(Repose of|Slaying of|Commemoration of (?:execution of|an?\b|(?=[A-Z])))\s*(.*)$")
+# a day of a church, a country or an event, not of a saint
+_EVENT = re.compile(
+    r"^(?:(?:The|Second|Re-?)\s*)?(?:Consecration|Dedication|Inauguration|Foundation|Restoration|Proclamation|Deposition|"
+    r"Election|Narration|Entrance|Veneration|Beginning|Sunday) |^(?:The |(?:Second|Third) Day of the )?Feast (?:of|to) |"
+    r"^The (?:Nativity|Adoration|Holy Synod)\b|^(?:The )?Appearance of the (?!Archangel)|"
+    r"^(?:The )?(?:narrative|opening of the gates)\b|"
+    r"^'?Translation of (?:the [\"“]?(?:True Cross|Image)|a Particle)|"
+    r"^Commemoration of (?:the )?(?:(?:first|great|miraculous|pious) )?(?:deliverance|(?:re-)?consecration|dedication|"
+    r"ordination|church|thyranoixia|fall(?:ing)?|fire|siege|appearance|reunion|beginning|victory|martyrdom by|"
+    r"shepherds|all Orthodox)\b|"
+    r"^(?:The )?Synaxis of (?:the )?(?:Churche?s?\b|Shrine|(?:Most[- ]Holy )?(?:Lady )?(?:Theotokos|Panagia|Mother of God))",
+    re.I)
 _PLURAL = re.compile(
-    r"\b(Martyrs|Fathers|Saints|Apostles|Youths|Maccabees|Hierarchs|Startsi|Monk-?martyrs|Women|"
+    r"\b(Martyrs|\w+-martyrs|Fathers|Saints|Apostles|Youths|Maccabees|Hierarchs|Startsi|Monk-?martyrs|Women|"
     r"Mothers|Virgins|Infants|Children|Brothers|Brethren|Companions|Unmercenaries|Elders|Innocents|"
-    r"Hieromartyrs|Confessors|Righteous Ones|Prophets|Monks|Nuns|sons|daughters|Family|those)\b"
+    r"Hieromartyrs|Confessors|Righteous Ones|Prophets|Forefathers|Monks|Nuns|sons|daughters|Family|those)\b|"
+    r"\bthe [A-Z]\w+ brothers\b|\b(?:Venerable|Holy) saints\b"
 )
 _NUMBER = re.compile(
     r"\b(Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Eleven|Twelve|Thirteen|Fourteen|Fifteen|"
@@ -177,30 +218,86 @@ _NUMBER = re.compile(
 )
 
 
+# 'from 657 to 672', 'in c. 450' (not 'about 300 others')
+_SPAN = re.compile(r"\b(?:from|in|to|till|until|since|c\.?|circa|about)\s+(?:c\.?\s+)?\d{3,4}"
+                   r"(?:\s*[-–]\s*\d{2,4})?(?![\d,]*\d|\s+[a-z]*s\b)")
+
+
+# one saint of two places: 'New Martyr Athanasius of Attalia and Smyrna'
+_ONE = re.compile(r"(?:New |Holy |Our |Great[ -]|Virgin[ -]|Monk-|Nun-|Venerable[ -])*(?:St|Saint|Venerable|(?:Hierom|M)artyr|martyr|"
+                  r"Blessed|Righteous|Pope)\b(?! (?:and|&)\b)")
+_OCCASION = re.compile(r"^(?:Repose|Translation|Uncovering|Finding|Glorification|Transfer|Return|Opening|Burial)\b[^,;]*? of "
+                       r"(?:the )?(?=" + _ONE.pattern + ")")
+_NO_TITLE = r"(?!(?:[Rr]elics|Sts?|Saints?|(?:Hierom|M)artyrs?|Venerable|Apostles?|Prophet|Righteous|Blessed)\b)"
+# ('Paul of Thebes and John Calabytes' are two)
+_NO_NAME = (r"(?!(?:Abraham|Alexander|Alexis|Andrew|Anna|Anthony|Arsenius|Athanasius|Barsimos|Basil|Benjamin|Cosmas|Constantine|"
+            r"Cyril|Cyprian|Damian|Daniel|David|Demetrius|Elias|Ephraim|Euthymius|Gabriel|George|Germanus|Gregory|Helen|Herman|"
+            r"Hilarion|Ignatius|Isaac|Jacob|James|Joasaph|John|Joseph|Julian|Lawrence|Leontius|Luke|Macarius|Mark|Mary|Maximus|"
+            r"Michael|Moses|Nestor|Nicholas|Nicodemus|Paul|Peter|Philip|Romanus|Sabbas|Samuel|Sergius|Silas|Simeon|Simon|"
+            r"Sophia|Stephen|Symeon|Thecla|Theodore|Theodosius|Theophilus|Thomas|Timothy|Titus|Zeno|Zosima)\b)")
+_TWO_PLACES = re.compile(r"(\b(?:of|in|at|near|from) (?:the |Mount |Mt\.? )?" + _NO_TITLE + r"[A-Z][^,;&()]*?(?: \([^()]*\))?) and "
+                         r"(?=(?:the |Mount |Mt\.? )?" + _NO_TITLE + _NO_NAME + "[A-Z])")
+
+
+# one saint of two titles: 'Agapitus the Confessor and Wonderworker'
+_AND_TITLE = re.compile(r"\s+and\s+(?:the\s+)?(?:Wonderworker|Confessor|Hieromartyr|Martyr|(?:Arch)?bishop|Abbot|Abbess|Founder|"
+                        r"Enlightener|Hermit|Recluse|Ascetic|Stylite|Hymnographer|Presbyter|Deacon|Fool[- ]for[- ]Christ)"
+                        r"(?=\s*(?:$|[,;(]|(?:of|in|at)\b))", re.I)
+
+
 def _strip_singular_plurals(n: str) -> str:
     n = re.sub(r"\bamong the Saints\b", "", n, flags=re.I)
     n = re.sub(r"\bEquals?[- ]to[- ](?:the[- ])?Apostles\b", "", n, flags=re.I)
-    n = re.sub(r"\bof the Seventy\b|\bof the Twelve\b", "", n, flags=re.I)
+    n = re.sub(r"\bof the (?:Seventy|Twelve|70|12)(?: Apostles)?\b", "", n, flags=re.I)
     n = re.sub(r"\bApostles? to\b[^,]*", "", n, flags=re.I)
     n = re.sub(r"\bbrother of (?:St|the Lord|Saint)[^,]*", "", n, flags=re.I)
+    n = re.sub(r"\b(?:and )?one of the \d+ (?:\w+[- ]?)?(?:Fathers|Martyrs)\b", "", n, flags=re.I)
     return n
 
 
+# John the Baptist, however a calendar says it: 'the Holy Prophet, Forerunner and Baptist of the Lord, John'
+_FORERUNNER = re.compile(
+    r"(?i)\b(?:prophet,? )?(?:and )?(?:the )?(?:forerunner(?:,? and (?:the )?baptist)?|baptist)"
+    r"(?: of (?:the )?(?:lord|christ))?,? (?:saint )?john\b(?: the (?:forerunner|baptist)(?: and (?:forerunner|baptist))?)?|"
+    r"\bjohn the (?:baptist|forerunner)(?: and (?:forerunner|baptist))?\b")
+# 'Synaxis of St John the Baptist' is his own day, 'Synaxis of the Saints of Ryazan' that of many
+_SYNAXIS_OF_ONE = re.compile(
+    r"(?i)^(?:the )?synaxis of (?:the )?(?=(?:(?:holy|glorious|illustrious|great|new|and),? )*(?:saint|st|venerable|(?:hiero|proto)?"
+    r"martyr|great-martyr|prophet|apostle|righteous|blessed)\b)")
+
+
+def the_forerunner(title: str) -> str:
+    """A title with John the Baptist named one way in all."""
+    return _FORERUNNER.sub("Prophet John the Forerunner", title)
+
+
+# 'St Emilia, mother of Sts Macrina, Basil the Great and Gregory of Nyssa' is one saint ('... and those with her' are more)
+_RELATIVES = re.compile(r",?\s+(?:(?:the|an?)\s+)?(?:mother|father|sister|brother|daughter|son|wife|disciple) of\b"
+                        r"(?!.*\bwith (?:him|her|them)\b).*$")
+
+
 def classify_kind(name: str) -> str:
-    n = expand(name)
+    n = the_forerunner(expand(name))
+    if _SYNAXIS_OF_ONE.search(n) and classify_kind(rest := _SYNAXIS_OF_ONE.sub("", n)) == "saint" \
+            and first_name(core_name(rest)):
+        return "saint"
     m = _MEMORIAL_HEAD.match(n)
-    if m and not _SAINTLY.search(m.group(2)):
+    if m and not _SAINTLY.search(_HOLY_HOUSE.sub("", m.group(2))):
         return "memorial"
     if _ICON.search(n):
         return "icon"
     if _ANGEL.search(n) and not re.search(r"\bof\s+St\b", n):
         return "angel"
-    if _FEAST.search(n) and not re.search(r"^(Repose|Translation|Uncovering)", n):
+    if _EVENT.search(n) or (_FEAST.search(expand(name)) and (
+            not re.search(r"^(Repose|Translation|Uncovering|Glorification)", n) or "Precious Cross" in n)):
         return "feast"
-    body = re.sub(r"\([^)]*\)", " ", _strip_singular_plurals(n))
+    body = re.sub(r'\([^)]*\)|"[^"]*"', " ", _strip_singular_plurals(n))      # St Lazarus "Of the Four Days"
+    if one := _ONE.match(_OCCASION.sub("", body)):
+        body = _RELATIVES.sub("", _SPAN.sub(" ", body))     # 'Saint Vitalian, Pope of Rome from 657 to 672'
     if _PLURAL.search(body) or _NUMBER.search(body) or n.lower().startswith("synaxis of"):
         return "group"
-    head = _name_head(core_name(n))
+    n = _AND_TITLE.sub("", n)
+    head = _name_head(core_name(_TWO_PLACES.sub(r"\1, ", n) if one else n))
     if re.search(r"(?:&|\band\b)\s*(?:his|her|their|St |Saint )?[A-Z]", head) or re.search(r",\s*[A-Z]\w+\s*,", head + ","):
         return "group"
     return "saint"
@@ -289,6 +386,7 @@ tatyana sofia anisia ksenia akulina alypia anastasiya antonina eulampia fotinia 
 herais irais mastridia matrona melitina mariam marianne mavra photina potamiaena raisa
 thomaid tryphaina tryphosa ulyana vassa vasilissa wenna zlata elizaveta evgenia eupraksia
 kseniya lyubov nadezhda angelina elena elisabeta ekaterini kyriake kyriaki domna ia julitta
+sarah sara rebecca rebekah
 """.split())
 
 _FEMALE_WORDS = re.compile(
@@ -367,12 +465,13 @@ _RULERS: list[tuple[str, int]] = [
 ]
 _RULERS_RX = [(re.compile(rx), c) for rx, c in _RULERS]
 
+_BC = r"(B\.?\s?C\b\.?)?"
 _YEAR_PAREN = re.compile(
-    r"\((?:[^()]*?\b)?(?:c\.|ca\.|ok\.|about|†)?\s*(\d{2,4})(?:\s*[-–]\s*(\d{2,4}))?\s*(BC|B\.C\.)?\s*\)"
+    r"\((?:[^()]*?\b)?(?:c\.|ca\.|ok\.|about|†)?\s*(\d{2,4})(?:\s*[-–]\s*(\d{2,4}))?\s*" + _BC + r"\s*\)"
 )
 _CENT_PAREN = re.compile(
-    r"\(\s*(?:c\.|ca\.)?\s*(\d{1,2})(?:st|nd|rd|th)\s*(?:[-–]\s*(\d{1,2})(?:st|nd|rd|th))?\s*c(?:entury|\.)?",
-    re.I,
+    r"\(\s*(?:c\.|ca\.)?\s*(\d{1,2})(?:st|nd|rd|th)\s*(?:[-–]\s*(\d{1,2})(?:st|nd|rd|th))?\s*c(?:entur(?:y|ies)|\.)?\s*"
+    + _BC, re.I,
 )
 _ROMAN_PAREN = re.compile(r"\(\s*(?:ок\.\s*)?([IVXL]{1,6})(?:\s*[-–]\s*([IVXL]{1,6}))?\s*\)")
 
@@ -384,24 +483,25 @@ def year_from_title(title: str) -> int | None:
         y = int(m.group(2) or m.group(1))
         if m.group(3):
             y = -y
-        if -2000 < y <= 2100 and y != 0 and abs(y) >= 30:
+        if -6000 < y <= 2100 and y != 0 and abs(y) >= 30:
             best = y
     return best
 
 
 def century_from_title(title: str) -> int | None:
     """Century from a calendar title's parentheses: '(640)', '(6th c.)',
-    '(168 BC)', '(XV)', '(ок. 320)'."""
+    '(168 BC)', '(9th century BC)', '(XV)', '(ок. 320)'."""
     t = title or ""
     m = _CENT_PAREN.search(t)
     if m:
-        return int(m.group(2) or m.group(1))
+        c = int(m.group(2) or m.group(1))
+        return -c if m.group(3) else c
     best = None
     for m in _YEAR_PAREN.finditer(t):
         y = int(m.group(2) or m.group(1))
         if m.group(3):
             y = -y
-        if -2000 < y <= 2100 and y != 0:
+        if -6000 < y <= 2100 and y != 0:
             best = y  # last parenthesised year is usually the repose
     if best is not None:
         return year_to_century(best)
@@ -424,15 +524,24 @@ _NUM_CENT = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)[- ]century\b(?:\s+(BC|B\.C\.
 _WORD_CENT_RX = re.compile(r"\b(" + "|".join(_WORD_CENT) + r")[- ]century\b(?:\s+(BC|B\.C\.))?", re.I)
 
 
+_THEN_BC = re.compile(r"(?:\s*(?:to|and|or|[-–])\s*(\d{2,4}))?\s*(?:years\s+)?(?:B\.?\s?C\b|before Christ)")
+
+
+def _century_of(year: re.Match, text: str) -> int | None:
+    """The century of a year a text gives, before Christ where it says so ('from 613 to 583 BC')."""
+    y, bc = int(year.group(1)), _THEN_BC.match(text, year.end())
+    if bc:
+        return year_to_century(-int(bc.group(1) or y)) if y else None
+    return year_to_century(y) if 30 <= y <= 2100 else None
+
+
 def century_from_text(text: str) -> int | None:
     """Best-effort century from a narrative life."""
     if not text:
         return None
     m = _DEATH_YEAR.search(text)
-    if m:
-        y = int(m.group(1))
-        if 30 <= y <= 2100:
-            return year_to_century(y)
+    if m and (c := _century_of(m, text)):
+        return c
     m = _NUM_CENT.search(text)
     if m:
         c = int(m.group(1))
@@ -445,9 +554,8 @@ def century_from_text(text: str) -> int | None:
         if rx.search(text):
             return c
     for m in _IN_YEAR.finditer(text):
-        y = int(m.group(1))
-        if 30 <= y <= 2100:
-            return year_to_century(y)
+        if c := _century_of(m, text):
+            return c
     return None
 
 

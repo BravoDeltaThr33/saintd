@@ -49,6 +49,8 @@ CREATE TABLE IF NOT EXISTS saints (
     ru_mt INTEGER NOT NULL DEFAULT 0,
     az_slug TEXT NOT NULL DEFAULT '',
     isp_id TEXT NOT NULL DEFAULT '',
+    members TEXT NOT NULL DEFAULT '',
+    moves TEXT NOT NULL DEFAULT '',
     sources TEXT NOT NULL DEFAULT '|',
     enrich_state INTEGER NOT NULL DEFAULT 0,
     enriched_at REAL NOT NULL DEFAULT 0,
@@ -127,9 +129,15 @@ SAINT_COLS = [
     "enrich_state", "enriched_at",
 ]
 
-# story sources that are lives of the saint (the others are notes, hymns and links)
-LIFE_SOURCES = ("orthocal", "htc", "mystagogy", "isp-life")
+# story sources that are lives of the saint (the others are notes, hymns and links), and the short
+# ones of the saints that only a collection has (addenda.py)
+SHORT_LIVES = ("cow", "hagioi")
+FULL_LIVES = ("orthocal", "htc", "mystagogy", "isp-life")
+LIFE_SOURCES = FULL_LIVES + SHORT_LIVES
 LIFE_SQL = ",".join(f"'{x}'" for x in LIFE_SOURCES)
+FULL_SQL = ",".join(f"'{x}'" for x in FULL_LIVES)
+SHORT_SQL = ",".join(f"'{x}'" for x in SHORT_LIVES)
+COLLECTED = ",".join(f"'|{x}|'" for x in SHORT_LIVES)           # the `sources` of a saint no calendar has
 # story sources that are hymns: the Holy Trinity calendar's, else Ispovednik's (see hymns_of)
 HYMN_SOURCES = ("htc-hymn", "isp-hymn")
 
@@ -165,7 +173,7 @@ class DB:
                 self.con.execute("ALTER TABLE saints ADD COLUMN year_hint INTEGER")
             if "qid_hint" not in cols:
                 self.con.execute("ALTER TABLE saints ADD COLUMN qid_hint TEXT NOT NULL DEFAULT ''")
-            for col in ("icon_url", "icon_credit", "isp_id"):
+            for col in ("icon_url", "icon_credit", "isp_id", "members", "moves"):
                 if col not in cols:
                     self.con.execute(f"ALTER TABLE saints ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
             st_cols = {r[1] for r in self.con.execute("PRAGMA table_info(stories)").fetchall()}
@@ -297,7 +305,7 @@ class DB:
         with self.lock:
             sets = ",".join(f"{k}=?" for k in f)
             self.con.execute(f"UPDATE saints SET {sets} WHERE id=?", [*f.values(), sid])
-            if any(k in f for k in ("name", "core", "aliases", "wikilabel", "ru_en", "description")):
+            if any(k in f for k in ("name", "core", "aliases", "wikilabel", "ru_en", "description", "members")):
                 cur = _row(self.con.execute("SELECT * FROM saints WHERE id=?", (sid,)).fetchone())
                 if cur:
                     self.con.execute("UPDATE saints SET search=? WHERE id=?", (self._search_blob(cur), sid))
@@ -311,7 +319,7 @@ class DB:
     @staticmethod
     def _search_blob(f: dict) -> str:
         parts = [f.get("name", ""), f.get("core", ""), f.get("aliases", ""), f.get("wikilabel", ""),
-                 f.get("ru_en", "")]
+                 f.get("ru_en", ""), f.get("members", "")]
         return search_forms(" ".join(p for p in parts if p))
 
     def add_feast(self, sid: int, month: int, day: int, label: str, source: str, commit: bool = True) -> None:
@@ -327,16 +335,29 @@ class DB:
                                     "ORDER BY month, day", (sid,)).fetchall()
         return [dict(r) for r in rows]
 
-    def saints_on(self, month: int, day: int, people_only: bool = True) -> list[dict]:
+    def saints_on(self, month: int, day: int, people_only: bool = True, moves: Iterable[str] = ()) -> list[dict]:
+        """The saints of a church day, those with a full life first, and after them those of the days
+        that move (`moves`, keys of paschalion.MOVING) that fall on it."""
         kinds = PEOPLE_KINDS if people_only else ("saint", "group", "angel", "feast", "icon", "memorial")
         q = ",".join("?" for _ in kinds)
         with self.lock:
             rows = self.con.execute(
                 f"SELECT DISTINCT s.* FROM saints s JOIN feasts f ON f.saint_id=s.id "
                 f"WHERE f.month=? AND f.day=? AND s.kind IN ({q}) "
-                f"ORDER BY EXISTS(SELECT 1 FROM stories st WHERE st.saint_id=s.id AND st.source IN ({LIFE_SQL})) DESC, "
+                f"ORDER BY EXISTS(SELECT 1 FROM stories st WHERE st.saint_id=s.id AND st.source IN ({FULL_SQL})) DESC, "
                 f"(s.sources LIKE '%orthocal%') DESC, s.kind='group', s.name",
                 (month, day, *kinds)).fetchall()
+        here = {r["id"] for r in rows}
+        return [dict(r) for r in rows] + [s for s in self.saints_moving(moves) if s["id"] not in here]
+
+    def saints_moving(self, moves: Iterable[str]) -> list[dict]:
+        """The saints kept on days that move (keys of paschalion.MOVING), in the order they were filed."""
+        keys = list(moves)
+        if not keys:
+            return []
+        with self.lock:
+            rows = self.con.execute(f"SELECT * FROM saints WHERE moves IN ({','.join('?' for _ in keys)}) ORDER BY id",
+                                    keys).fetchall()
         return [dict(r) for r in rows]
 
     def add_story(self, sid: int, source: str, title: str, html: str, commit: bool = True, url: str = "") -> None:
@@ -371,7 +392,7 @@ class DB:
             srcs = "|" + "|".join(sorted({x for x in (a.get("sources", "") + b.get("sources", "")).split("|") if x})) + "|"
             upd = {"sources": srcs}
             for col in ("ru_text", "ru_en", "az_slug", "isp_id", "ru_nominative", "qid_hint", "image", "icon_url",
-                        "icon_credit", "place", "born", "died", "description", "wikilabel"):
+                        "icon_credit", "place", "born", "died", "description", "wikilabel", "members", "moves"):
                 if not b.get(col) and a.get(col):
                     upd[col] = a[col]
             # facts the kept entry lacks
@@ -394,7 +415,7 @@ class DB:
                 upd["categories"] = "|" + "|".join(dict.fromkeys(cats)) + "|"
             sets = ",".join(f"{k}=?" for k in upd)
             self.con.execute(f"UPDATE saints SET {sets} WHERE id=?", [*upd.values(), keep])
-            if "aliases" in upd or "wikilabel" in upd or "ru_en" in upd:
+            if any(k in upd for k in ("aliases", "wikilabel", "ru_en", "members")):
                 cur = _row(self.con.execute("SELECT * FROM saints WHERE id=?", (keep,)).fetchone())
                 if cur:
                     self.con.execute("UPDATE saints SET search=? WHERE id=?", (self._search_blob(cur), keep))
@@ -435,7 +456,7 @@ class DB:
     def retry_unmatched_with_text_search(self) -> None:
         with self.lock:
             self.con.execute("UPDATE saints SET enrich_state=4 WHERE enrich_state=2 AND qid='' "
-                             "AND kind IN ('saint','group')")
+                             f"AND kind IN ('saint','group') AND sources NOT IN ({COLLECTED})")   # (searched by hand)
             self.con.commit()
 
     def reset_failed_enrichment(self) -> None:
@@ -511,6 +532,11 @@ class DB:
                              (sid, lang, title, text, translated_by, time.time()))
             self.con.commit()
 
+    def drop_article(self, sid: int) -> None:
+        with self.lock:
+            self.con.execute("DELETE FROM articles WHERE saint_id=?", (sid,))
+            self.con.commit()
+
     # ------------------------------------------------------------ stats
     def stats(self, max_age: float = 1.0) -> dict:
         now = time.monotonic()
@@ -562,8 +588,11 @@ class DB:
     def search(self, text: str = "", *, month: int | None = None, day: int | None = None,
                gender: str | None = None, country: str | None = None, century: Any = None,
                category: str | None = None, include_other: bool = False, saved_only: bool = False,
-               limit: int = 1000, offset: int = 0, count: bool = True) -> tuple[list[dict], int]:
-        where, args = [], []
+               moves: Iterable[str] = (), limit: int = 1000, offset: int = 0,
+               count: bool = True) -> tuple[list[dict], int]:
+        """The saints that match, and how many there are. `moves` are the days that move (keys of
+        paschalion.MOVING) which fall in the month, or on the day, asked for."""
+        where, args, last = [], [], ""
         for variants in query_variants(text):
             ors = " OR ".join("s.search LIKE ?" for _ in variants)
             where.append(f"({ors})")
@@ -576,7 +605,10 @@ class DB:
             if day:
                 sub += " AND day=?"
                 args.append(day)
-            where.append(f"s.id IN ({sub})")
+            keys = list(moves)
+            where.append(f"(s.id IN ({sub}) OR s.moves IN ({','.join('?' for _ in keys)}))")
+            args += keys
+            last = "(s.moves!=''), " if keys else ""        # after the saints of the date itself, as on Home
         if gender:
             where.append("s.gender=?")
             args.append(gender)
@@ -613,7 +645,7 @@ class DB:
                 f"OR EXISTS(SELECT 1 FROM articles a WHERE a.saint_id=s.id)) AS has_life, "
                 f"(SELECT printf('%02d-%02d', month, day) FROM feasts f "
                 f"WHERE f.saint_id=s.id ORDER BY month, day LIMIT 1) AS first_feast FROM saints s{w} "
-                f"ORDER BY {rank_sql}(s.kind='group'), has_life DESC, (s.sources LIKE '%orthocal%') DESC, "
+                f"ORDER BY {rank_sql}{last}(s.kind='group'), has_life DESC, (s.sources LIKE '%orthocal%') DESC, "
                 f"(s.enrich_state=1) DESC, s.core COLLATE NOCASE, s.name COLLATE NOCASE LIMIT ? OFFSET ?",
                 [*args, *rank_args, limit, offset]).fetchall()
         return [dict(r) for r in rows], n

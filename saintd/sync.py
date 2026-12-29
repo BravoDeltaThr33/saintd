@@ -8,22 +8,35 @@ import threading
 import time
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from typing import Callable
+from html import escape
+from itertools import combinations
+from typing import Callable, Iterable
 
 from . import heuristics as H
 from . import ispovednik as IS
+from . import match as M
+from . import renew
 from . import ru
 from .lives import roles
 from . import sources as S
 from . import wdsaints as WD
 from . import wikical as W
-from .db import DB, cats_to_str, dumps, loads, str_to_cats
+from .addenda import ADDENDA, SEXES, Addendum
+from .db import COLLECTED, DB, SHORT_SQL, cats_to_str, dumps, loads, str_to_cats
+from .match import NOT_NAMES as _NOT_NAMES
+from .match import PLACE_WORD as _PLACE_WORD
+from .match import RANKS as _RANKS
+from .match import cat_conflict as _cat_conflict
+from .match import greek_key as _greek_key
+from .match import name_parts as _name_parts
+from .match import names_similar as _names_similar
+from .match import norm_tok as _norm_tok
+from .match import tok_eq as _tok_eq
 from .net import Cancelled, Http, NetError
-from .text import STOPWORDS as _STOP
 from .text import _letters, fold, has_cyrillic, html_to_text, sig_tokens, translit
 from .translate import TranslationError, Translator
 
-BUILD_VERSION = "4"                     # 3: saints from Wikidata; 4: the Ispovednik calendar
+BUILD_VERSION = "5"                     # 3: saints from Wikidata; 4: the Ispovednik calendar; 5: told apart (renew.py)
 PARTIAL_BUILD = "partial"              # some downloads failed: finish the build at the next start
 
 
@@ -40,8 +53,11 @@ def occasion_of(title: str) -> str:
     for rx, lab in ((r"^Repose of", "Repose"), (r"^Translation of the Relics", "Translation of relics"),
                     (r"^Uncovering of the Relics", "Uncovering of relics"), (r"^Relics of", "Relics"),
                     (r"^Finding of the relics", "Uncovering of relics"),
+                    (r"^(?:Removal|Transfer|Return) of the (?:\w+ )?relics of", "Translation of relics"),
+                    (r"^(?:Burning|Incineration) of the relics of", "Relics"),
+                    (r"^Glorification of", "Glorification"), (r"^Burial of", "Burial"),
                     (r"^Synaxis of", "Synaxis"), (r"^Commemoration of", "Commemoration"),
-                    (r"Перенесение мощей", "Translation of relics"), (r"обретение мощей", "Uncovering of relics"),
+                    (r"Перенесение (?:из \w+ в \w+ )?мощей", "Translation of relics"), (r"обретение мощей", "Uncovering of relics"),
                     (r"^Преставление", "Repose")):
         if re.search(rx, t, re.I):
             return lab
@@ -49,8 +65,9 @@ def occasion_of(title: str) -> str:
 
 
 def _relics_day(title: str | None) -> bool:
-    """Is a commemoration the finding or the translation of a saint's relics (not his own day)?"""
-    return occasion_of(title or "") in ("Translation of relics", "Uncovering of relics", "Relics")
+    """Is a commemoration the finding or the translation of a saint's relics, or his glorification (not
+    his own day, whose date it may give)?"""
+    return occasion_of(title or "") in ("Translation of relics", "Uncovering of relics", "Relics", "Glorification")
 
 
 RUSSIAN_ONLY = ("|azbyka|", "|ispovednik|", "|azbyka|ispovednik|", "|ispovednik|azbyka|")
@@ -78,6 +95,27 @@ def _close_names(a: str, b: str) -> bool:
                       and abs(len(a) - len(b)) <= 2)
 
 
+def _plain_key(title: str) -> str:
+    """The words two titles of one saint share, without the relatives a saint is told by."""
+    return H.dedupe_key(M.without_kin(H.core_name(title)))
+
+
+def _sounds(words: list[str]) -> list[str]:
+    """The words of a name as they sound: 'Constantin Brancoveanu', 'Constantine Brancoveanu'."""
+    return [w if re.fullmatch(r"[ivx]+|\d+", w) else M.sound(w) for w in words]
+
+
+def _first_key(words: list[str], sounds: bool) -> str:
+    """Where a name is kept in the index of names: by its first word, as written or as it sounds."""
+    return f"~{words[0]}" if sounds else words[0]
+
+
+def _days_apart(a: tuple[int, int], b: tuple[int, int]) -> int:
+    """Between two days of the church year (a leap year's), the short way round."""
+    n = abs((dt.date(2024, *a) - dt.date(2024, *b)).days)
+    return min(n, 366 - n)
+
+
 def _core_key(name: str | None) -> str:
     """A saint's name without titles, folded, for "the same saint on another day": only names of
     two words or more ("Pachomius the Great"), as a single name is shared by many."""
@@ -85,26 +123,6 @@ def _core_key(name: str | None) -> str:
         return ""
     key = " ".join(re.sub(r"[^\w\s]", " ", fold(H.match_core(name))).split())
     return key if len(key.split()) >= 2 else ""
-
-
-# words a name may begin with that are not a first name ('Patriarch Methodios I of Constantinople')
-_RANKS = {"patriarch", "pope", "king", "queen", "prince", "princess", "tsar", "tsaritsa", "tsarevich", "emperor",
-          "empress", "grand", "duke", "duchess", "bishop", "archbishop", "metropolitan", "abbot", "abbess", "elder",
-          "father", "mother", "holy", "despot", "voivode", "hieromonk", "archimandrite", "priest", "deacon",
-          "protopresbyter", "archpriest", "monk", "nun", "schemamonk", "schemanun", "hegumen", "starets"}
-
-
-# words in a commemoration that name no one ('Equal-to-the-Apostles', 'Presbyters', 'founder')
-_NOT_NAMES = {
-    "martyr", "martyrs", "hieromartyr", "hieromartyrs", "venerable", "venerables", "venerablemartyr",
-    "venerablemartyrs", "greatmartyr", "neomartyr", "neomartyrs", "saint", "saints", "st", "sts", "holy", "new",
-    "righteous", "right", "believing", "blessed", "confessor", "confessors", "passion", "bearer", "bearers",
-    "passionbearers", "royal", "crown", "princes", "duchesses", "virgin", "apostle", "apostles", "equal", "equals",
-    "prophet", "prophetess", "presbyter", "presbyters", "hieromonks", "hieroschemamonk", "schema", "monks", "nuns",
-    "deaconess", "founder", "founders", "wonderworker", "wonderworkers", "companions", "synaxis", "relics",
-    "uncovering", "translation", "repose", "commemoration", "memory", "martyrdom", "to", "the", "of", "in", "and",
-    "with", "him", "his", "her", "their", "them", "all", "other", "others",
-}
 
 
 def _members(name: str) -> list[str]:
@@ -115,7 +133,6 @@ def _members(name: str) -> list[str]:
 
 
 _SEGMENTS = re.compile(r"[,;&]|\band\b|\bwith\b", re.I)
-_PLACE_WORD = re.compile(r"(?:sky|skiy|skii|ski|skaya|skaia|ensis)$", re.I)
 
 
 def _same_first(a: str, b: str) -> bool:
@@ -194,86 +211,48 @@ def _name_words(*texts: str | None) -> set[str]:
     return out
 
 
-_ADJ_SUFFIX = re.compile(r"(?:skaia|skaya|skii|skiy|sky|ski|skoi|skoe|ianin|anin|enin|ian|ensis|ite)$")
-_MATCH_STOP = {"fool", "christ", "for", "sake", "hermit", "recluse", "faster", "zatvornik", "abbot", "hieromonk",
-               "presbyter", "deacon", "archdeacon", "reader", "wonderworking", "monastery", "church", "with",
-               "and", "other", "others", "his", "her", "their", "godbearer", "god", "bearer", "theophorus",
-               "theophoros", "all", "praised", "glorious"}
-_EPITHETS = {"great", "new", "younger", "elder", "first", "called"}   # tell namesakes apart
-_MARTYRISH = {"Martyr", "Hieromartyr", "Great-martyr", "New Martyr"}
-_NOT_MARTYR = {"Monastic", "Righteous", "Fool-for-Christ", "Royal", "Prophet"}
+def _named(english: str, kind: str) -> str:
+    """The name of an entry: of the saint, also when all the calendar has is a day of the relics."""
+    return H.without_occasion(english) if kind in ("saint", "group") else english
 
 
-def _norm_tok(t: str) -> str:
-    t = fold(t)
-    # common transliteration variants: Yelkhovsky/Elkhovsky, Tsitserov/Cicerov, Aleksander/Alexander
-    t = re.sub(r"^[iy]e", "e", t).replace("ts", "c").replace("tz", "c").replace("x", "ks")
-    t2 = _ADJ_SUFFIX.sub("", t)
-    return _letters(t2 if len(t2) >= 3 else t)
+_AROUND_FEAST = re.compile(r"(?:Forefeast|Afterfeast|Leavetaking|Eve) of\b")
 
 
-def _name_parts(text: str) -> tuple[str, list[str]]:
-    """(normalised first name, other significant tokens) of a title. Surnames
-    in parentheses ('Alexander (Shchukin)') count; dates do not."""
-    core = H.match_core(text) if not has_cyrillic(text) else text
-    paren = " ".join(p for p in re.findall(r"\(([^()]*)\)", H.expand(text)) if not re.search(r"\d", p))
-    toks = [t for t in re.findall(r"[A-Za-z][A-Za-z']+", core + " " + paren)]
-    fn = H.first_name(core)
-    first = _norm_tok(fn) if fn else ""
-    others = []
-    for t in toks:
-        ft = fold(t)
-        if t == fn or (ft in _STOP and ft not in _EPITHETS) or ft in _MATCH_STOP or len(t) < 3 \
-                or re.fullmatch(r"[IVX]+", t):
-            continue
-        others.append(_norm_tok(t))
-    return first, list(dict.fromkeys(others))
+def _ru_who(e: dict, kind: str, english: str = "") -> M.Who:
+    """What a line of a Russian calendar says of its saint."""
+    english = english or ru.offline_english(e, kind)
+    who = M.who(english, kind, dated=M.of_first(e["ru"]) if kind == "saint" else e["ru"], sex=ru.gender_of(e, kind),
+                relics=_relics_day(e["ru"]),
+                event=bool(occasion_of(e["ru"])),
+                cats=H.categories_for(f"{ru.title_of(e['ru'])[0]} {english}", kind))
+    also = re.search(r"\b([А-ЯЁ][а-яё]+) \(([А-ЯЁ][а-яё]+)\)", e["ru"])          # 'мц. Анфисы (Анфусы) Новой'
+    if also and who.firsts:
+        first, other = (ru.ru_word_english(x) for x in also.groups())
+        if M.name_level(who.firsts[0], first) and M.name_level(first, other) and other not in who.firsts:
+            who.firsts.append(other)
+    if (e.get("slug") or "").startswith("sv-"):
+        who.pages.add(e["slug"])
+    return who
 
 
-def _names_similar(a: str, b: str) -> bool:
-    if a == b:
-        return True
-    a, b = a.lstrip("h") or a, b.lstrip("h") or b      # Hadrian/Adrian, Hilarion/Ilarion
-    if not a or not b or a[0] != b[0]:
-        return False
-    if len(a) >= 5 and len(b) >= 5 and a[:5] == b[:5]:
-        return True
-    if SequenceMatcher(None, a, b).ratio() >= 0.75:
-        return True
-    # Russian renders Greek theta as "f" (Feodor/Theodore, Dosifei/Dositheus)
-    a2, b2 = a.replace("f", "t"), b.replace("f", "t")
-    return SequenceMatcher(None, a2, b2).ratio() >= 0.8
-
-
-def _greek_key(name: str) -> str:
-    """A first name as its Russian and Greek spellings share it, without its ending: Filofei and
-    Philothea -> 'filof', Ierofey and Hierotheos -> 'erof', Feona and Theonas -> 'feon' (but
-    Feodor 'feodor' and Theodosius 'feodos')."""
-    t = fold(name).lower()
-    for a, b in (("ph", "f"), ("th", "f"), ("kh", "h"), ("ch", "h"), ("y", "i"), ("j", "i"), ("b", "v"), ("w", "v")):
-        t = t.replace(a, b)
-    t = re.sub(r"^h?i(?=[aeiou])|^h", "", re.sub(r"[^a-z]", "", t))
-    t = re.sub(r"[aeiou]+$", "", re.sub(r"s$", "", t)) or t
-    return t[:6]
-
-
-def _tok_eq(a: str, b: str) -> bool:
-    if len(a) < 3 or len(b) < 3:
-        return a == b
-    p = min(4, len(a), len(b))
-    if a[:p] == b[:p]:
-        return True
-    # transliteration drift: Diveyevo/Diveevo, Zasyedatelev/Zasedatelev
-    return len(a) >= 5 and len(b) >= 5 and a[:2] == b[:2] and SequenceMatcher(None, a, b).ratio() >= 0.75
-
-
-def _cat_conflict(a: set, b: set) -> bool:
-    am, bm = bool(a & _MARTYRISH), bool(b & _MARTYRISH)
-    if am and not bm and (b & _NOT_MARTYR):
-        return True
-    if bm and not am and (a & _NOT_MARTYR):
-        return True
-    return False
+def _wc_who(text: str, links: tuple[str, ...] = (), members: Iterable[str] = ()) -> M.Who:
+    """What a line of Wikipedia's calendar says of its saint, or of its group and the `members`
+    listed under it."""
+    first, *told = text.split(W.BELOW)              # 'Nine martyrs at Cyzicus', and the line below it
+    title = W.title_of(first)
+    relics = _relics_day(title)
+    kind = H.classify_kind(title)
+    if kind == "memorial" and occasion_of(title) == "Repose":       # 'Repose of Elder Daniel of Katounakia'
+        kind = H.classify_kind(re.sub(r"(?i)^repose of (?:the )?", "", title))
+    who = M.who(title, kind, text=text, dated=text if relics else title, relics=relics,
+                event=bool(occasion_of(title)), links=links)
+    if kind == "group":
+        who.name_members([*told, *members])
+    names = M.people_named(first)                   # 'Emperor Constantine (337), and Empress Helena, his mother',
+    if len(names) > 1 >= len(who.names):            # 'Martyrs Theodulus, Reader, and Agathopodes, Deacon'
+        who.names = names
+    return who
 
 
 def _pronoun_gender(text: str, default: str) -> str:
@@ -302,8 +281,72 @@ class Syncer:
         self.tr = translator
         self.lock = threading.Lock()      # one build/enrich at a time
         self._failures = 0
+        self.anew = False                 # filing an older directory anew (renew.py): the calendars' lines tell
+        #                                   who is who, whatever items were found for its entries
         self._labels: dict[str, str] = {}
         self._day_names: dict[tuple[int, int], dict[str, int]] = {}
+        self._book: dict[int, M.Who] = {}
+        self._said: list[tuple] = []                 # Wikipedia's lines: the day, the line, whom it names
+        self._bridges: list[tuple[int, int]] = []    # pairs of entries that one of its lines names both
+        self._joined: set[int] = set()               # the entries that others became part of
+
+    # ============================================================ who is who
+    @staticmethod
+    def _line_who(source: str, title: str) -> M.Who | None:
+        """What a calendar line the directory remembers says of its saint."""
+        if source in ("orthocal", "orthocal-life"):
+            return M.who(title, H.classify_kind(title), relics=_relics_day(title), event=bool(occasion_of(title)))
+        if source == "azbyka":
+            e = {"ru": title}
+            return _ru_who(e, ru.kind_of(e))
+        if source == "wikical":
+            return _wc_who(title)
+        return None                                 # (Ispovednik's lines are numbers)
+
+    def _load_book(self) -> None:
+        """What every calendar line says of the saint it is filed under, for telling a namesake
+        from the same saint: in the lines' own words, or, without any, the entry's."""
+        self._book = {}
+        with self.db.lock:
+            lines = self.db.con.execute("SELECT source, title, saint_id FROM src_titles").fetchall()
+            linked = self.db.con.execute("SELECT id, qid, qid_hint, sitelinks, az_slug FROM saints WHERE qid!='' "
+                                         "OR qid_hint!='' OR az_slug LIKE 'sv-%' OR sitelinks LIKE '%enwiki%'"
+                                         ).fetchall()
+            grouped = self.db.con.execute("SELECT id, members FROM saints WHERE kind='group' AND members!=''").fetchall()
+        for r in lines:
+            self._note(r["saint_id"], self._line_who(r["source"], r["title"]))
+        for r in grouped:
+            self._who(r["id"]).name_members(r["members"].split(" | "))
+        for r in linked:
+            en = _norm_title((loads(r["sitelinks"] or "{}", {}) or {}).get("enwiki") or "")
+            self._who(r["id"]).links |= {x for x in (r["qid"], r["qid_hint"], en) if x}
+            self._who(r["id"]).pages |= {r["az_slug"]} if r["az_slug"].startswith("sv-") else set()
+
+    def _note(self, sid: int, who: M.Who | None) -> None:
+        """One more commemoration of an entry."""
+        if who is None:
+            return
+        book = self._book.get(sid) or M.Who(kind=(self.db.get_saint(sid) or {}).get("kind") or who.kind)
+        if M.same_kind(book, who) or book.kind == "group":
+            book.join(who)                          # ('Sava I, Arsenius I ... of Serbia' is not all Sava's)
+            self._book[sid] = book
+
+    def _who(self, sid: int) -> M.Who:
+        """What is known of an entry."""
+        if sid not in self._book:
+            for source in ("orthocal", "azbyka", "wikical"):
+                for _m, _d, title in self.db.src_days(sid, source):
+                    self._note(sid, self._line_who(source, title))
+        if sid not in self._book:
+            s = self.db.get_saint(sid) or {}
+            who = M.who(s.get("name") or "", s.get("kind") or "saint", text=s.get("ru_en") or "",
+                        sex=s.get("gender") or "")
+            if not who.dates and s.get("year_hint"):
+                who.dates = [(s["year_hint"], s["year_hint"])]
+            elif not who.dates and s.get("century") and s.get("century_src") != "life":
+                who.dates = [M.century_span(s["century"])]
+            self._book[sid] = who
+        return self._book[sid]
 
     # ============================================================ helpers
     def _day_index(self) -> dict[tuple[int, int], list[dict]]:
@@ -316,20 +359,47 @@ class Syncer:
             idx.setdefault((r["month"], r["day"]), []).append(dict(r))
         return idx
 
-    def _find_same_person(self, key: str, kind: str, keys: dict[str, int], by_first: dict[str, list]) -> int | None:
-        if key in keys:
-            return keys[key]
-        if kind != "saint":
-            return None
-        toks = key.split()
-        if len(toks) < 2:
-            return None
-        ts = set(toks)
-        for other_ts, sid in by_first.get(toks[0], []):
-            small, big = (ts, other_ts) if len(ts) <= len(other_ts) else (other_ts, ts)
-            if len(small) >= 2 and small <= big:
+    def _find_same_person(self, title: str, month: int, day: int, who: M.Who, by_first: dict[str, list],
+                          sure: bool = True, but: int | None = None) -> int | None:
+        """The entry of the same saint kept on another day (other than `but`): of the same name, or of
+        one that says less or more ('Gregory Palamas', 'Gregory Palamas, Archbishop of Thessalonica');
+        of a name that only sounds the same when both give the same year ('Constantin Brancoveanu').
+        Without `sure`, a name kept on days near each other, or for its relics, is enough."""
+        key, plain = H.dedupe_key(title), _plain_key(title).split()
+        if who.kind not in ("saint", "group") or not plain or M.names_no_one(" ".join(plain)):
+            return None                             # ('New Hieromartyrs (1937)': on many days)
+        found = set()
+        for sounds, mine in ((False, plain), (True, _sounds(plain))):
+            for other_key, other, sid in by_first.get(_first_key(mine, sounds), []):
+                small, big = sorted((set(mine), other), key=len)
+                same = small == big if sounds else other_key == key
+                if sid != but and (same or (who.kind == "saint" and len(small) >= 2 and small <= big)):
+                    found.add((sounds, not same, sid, len(small) < 2))
+        for sounds, _less, sid, bare in sorted(found):
+            other = self._who(sid)
+            near = any(_days_apart((month, day), d) <= 7 for d in self._days_of(sid))
+            if sounds and not M.same_late_year(who, other):
+                continue
+            if M.told_alike(who, other) if sure and not who.event else M.one_saint(who, other, near=near, bare=bare):
                 return sid
         return None
+
+    @staticmethod
+    def _index_name(by_first: dict[str, list], key: str, name: str, sid: int) -> None:
+        """Keep an entry for _find_same_person, by the first word of a name it goes by, as it is
+        written and as it sounds."""
+        base = re.sub(r"^wc:", "", key.split("#")[0].rstrip("+"))
+        if not base or ":" in base:                 # az:..., isp:..., wd:...: a page or a number, not a name
+            base = H.dedupe_key(name)
+        plain = _plain_key(name).split() if M.without_kin(name) != name else base.split()
+        for sounds, words in ((False, plain), (True, _sounds(plain))):
+            if words:
+                entry, kept = (base, set(words), sid), by_first.setdefault(_first_key(words, sounds), [])
+                if entry not in kept:
+                    kept.append(entry)
+
+    def _days_of(self, sid: int) -> list[tuple[int, int]]:
+        return [(f["month"], f["day"]) for f in self.db.feasts(sid)]
 
     def upsert(self, month: int, day: int, title: str, source: str, keys: dict, by_first: dict,
                extra: dict | None = None) -> int:
@@ -341,7 +411,8 @@ class Syncer:
         occ = occasion_of(title)
         sid = self.db.src_title(source, month, day, title)
         if sid is None:
-            sid = self._find_same_person(key, kind, keys, by_first)
+            sid = keys.get(key) if kind not in ("saint", "group") else self._find_same_person(
+                title, month, day, self._line_who(source, title) or M.who(title, kind), by_first, sure=False)
         if sid is None:                     # same name already filed on this day (earlier build)
             sid = self._day_names.get((month, day), {}).get(name)
         if sid is None:
@@ -364,9 +435,8 @@ class Syncer:
                 fields["key"] = key
             sid = self.db.insert_saint(fields)
             keys[key] = sid
-            toks = key.split("#")[0].split()
-            if toks:
-                by_first.setdefault(toks[0], []).append((set(toks), sid))
+            if kind in ("saint", "group"):
+                self._index_name(by_first, key, name, sid)
         else:
             cur = self.db.get_saint(sid) or {}
             upd: dict = {}
@@ -391,6 +461,7 @@ class Syncer:
         self.db.add_feast(sid, month, day, occ, source, commit=False)
         self.db.put_src_title(source, month, day, title, sid)
         self._day_names.setdefault((month, day), {}).setdefault(name, sid)
+        self._note(sid, self._line_who(source, title))
         return sid
 
     def _indexes(self) -> tuple[dict, dict]:
@@ -401,49 +472,37 @@ class Syncer:
             for r in self.db.con.execute("SELECT s.id, s.name, f.month, f.day FROM saints s "
                                          "JOIN feasts f ON f.saint_id=s.id").fetchall():
                 self._day_names.setdefault((r["month"], r["day"]), {}).setdefault(r["name"], r["id"])
-            for r in self.db.con.execute("SELECT id, key, kind FROM saints").fetchall():
+            people = {}
+            for r in self.db.con.execute("SELECT id, key, name, kind FROM saints").fetchall():
                 keys[r["key"]] = r["id"]
-                if r["kind"] == "saint":
-                    toks = r["key"].split("#")[0].split()
-                    if toks:
-                        by_first.setdefault(toks[0], []).append((set(toks), r["id"]))
+                if r["kind"] in ("saint", "group"):
+                    people[r["id"]] = r["name"]
+                    self._index_name(by_first, r["key"], r["name"], r["id"])
+            for r in self.db.con.execute("SELECT DISTINCT source, title, saint_id FROM src_titles "
+                                         "WHERE source IN ('orthocal', 'wikical')").fetchall():
+                title = W.title_of(r["title"].split(W.BELOW)[0]) if r["source"] == "wikical" else r["title"]
+                if r["saint_id"] in people and title != people[r["saint_id"]]:
+                    self._index_name(by_first, "", title, r["saint_id"])
         return keys, by_first
 
     # ============================================================ build
     def build(self, rep: Report) -> None:
         with self.lock:
             self.http.stop.clear()
-            self._failures = 0                       # downloads that failed (counted by the stages)
-            trads: list[str | None] = [None] + (["greek"] if self.cfg["include_greek"] else [])
-            self._stage_calendar(rep, trads)
-            pre = pre_isp = None
-            if self.cfg["use_azbyka"]:
-                # fetch the Russian calendar in parallel (different host) while lives download
-                pre = threading.Thread(target=self._prefetch_azbyka, daemon=True)
-                pre.start()
-            if self.cfg["use_ispovednik"]:
-                pre_isp = threading.Thread(target=self._prefetch_ispovednik, daemon=True)
-                pre_isp.start()
-            self._stage_lives(rep, trads)
-            if self.cfg["use_azbyka"]:
-                if pre:
-                    pre.join()
-                self._stage_azbyka(rep)
-            if self.cfg["use_ispovednik"]:
-                if pre_isp:
-                    pre_isp.join()
-                self._stage_ispovednik(rep)
-            if self.cfg["use_wikical"]:
-                self._stage_wikical(rep)
-            if self.cfg["use_wikidata_saints"] and self.cfg["use_wikimedia"]:
-                self._stage_wikidata(rep)
-            self._stage_merge_same_day(rep)
+            if renew.outdated(self.db):              # filed by an older saintd: anew, beside the old one
+                if not renew.renew(self, rep):
+                    self.db.set_meta("build_version", PARTIAL_BUILD)
+                    return
+            else:
+                self.db.set_meta("filing", renew.FILING)
+                self.run_stages(rep)
             with self.db.lock:
                 people = self.db.con.execute("SELECT COUNT(*) FROM saints").fetchone()[0]
             if not people:
                 raise NetError("no calendar could be downloaded. Check the internet connection; the build "
                                "starts again the next time you open saintd (or press Ctrl+B).")
             # a build with failed downloads is completed at the next start
+            self.db.set_meta("filing", renew.FILING)
             self.db.set_meta("build_version", BUILD_VERSION if not self._failures else PARTIAL_BUILD)
             self.db.set_meta("built_at", time.time())
             self.db.relink_favorites()              # saved saints survive a rebuild
@@ -452,40 +511,147 @@ class Syncer:
                         f"(or press Ctrl+B).")
             rep.stage("Directory ready")
 
-    def _stage_merge_same_day(self, rep: Report) -> int:
-        """One saint in three calendars: entries kept on the same day under the
-        same name once the titles are set aside ("Martyr", "Venerable-martyr"
-        and "Virgin-martyr Anastasia the Roman") become one entry. Only names
-        of two words or more, and never two different Wikidata items or genders."""
+    def run_stages(self, rep: Report, before_wikidata: Callable[[], None] = lambda: None) -> None:
+        """File the calendars' lines, one calendar after the other."""
+        self._failures = 0                           # downloads that failed (counted by the stages)
+        self._said, self._bridges = [], []
+        self._load_book()
+        trads: list[str | None] = [None] + (["greek"] if self.cfg["include_greek"] else [])
+        self._stage_calendar(rep, trads)
+        pre = pre_isp = None
+        if self.cfg["use_azbyka"]:
+            # fetch the Russian calendar in parallel (different host) while lives download
+            pre = threading.Thread(target=self._prefetch_azbyka, daemon=True)
+            pre.start()
+        if self.cfg["use_ispovednik"]:
+            pre_isp = threading.Thread(target=self._prefetch_ispovednik, daemon=True)
+            pre_isp.start()
+        self._stage_lives(rep, trads)
+        if self.cfg["use_azbyka"]:
+            if pre:
+                pre.join()
+            self._stage_azbyka(rep)
+        if self.cfg["use_ispovednik"]:
+            if pre_isp:
+                pre_isp.join()
+            self._stage_ispovednik(rep)
+        if self.cfg["use_wikical"]:
+            self._stage_wikical(rep)
+        self._stage_merge(rep)
+        before_wikidata()
+        if self.cfg["use_wikidata_saints"] and self.cfg["use_wikimedia"] and (new := self._stage_wikidata(rep)):
+            self._stage_merge(rep, new)             # ('Peter Atroeli' is Peter of Atroa)
+        if self.cfg["use_collections"]:
+            self._stage_addenda(rep)
+
+    def _stage_merge(self, rep: Report, among: set[int] | None = None) -> None:
+        """One saint in three calendars, or on several days, becomes one entry (only the entries `among`,
+        and others with them, if given). What is known of two together may tell that a third is the same
+        saint, so this goes on until nothing more is joined."""
         rep.stage("Merging duplicates")
-        with self.db.lock:
-            rows = [dict(r) for r in self.db.con.execute(
-                "SELECT s.id, s.name, s.gender, s.qid, s.sources, f.month, f.day FROM saints s "
-                "JOIN feasts f ON f.saint_id=s.id WHERE s.kind='saint'").fetchall()]
-        groups: dict[tuple, dict[int, dict]] = {}
-        for r in rows:
-            core = " ".join(re.sub(r"[^\w\s]", " ", H.match_core(r["name"]).lower()).split())
-            if len(core.split()) >= 2:
-                groups.setdefault((r["month"], r["day"], core), {})[r["id"]] = r
-        gone: set[int] = set()
-        merged = 0
-        for g in groups.values():
-            items = [x for i, x in g.items() if i not in gone]
-            if len(items) < 2:
-                continue
-            if len({x["qid"] for x in items if x["qid"]}) > 1:
-                continue
-            if len({x["gender"] for x in items if x["gender"] in ("Male", "Female")}) > 1:
-                continue
-            keep = min(items, key=lambda x: (not x["qid"], "|orthocal|" not in x["sources"], x["id"]))
-            for x in items:
-                if x["id"] != keep["id"]:
-                    self.db.merge_into(keep["id"], x["id"])
-                    gone.add(x["id"])
-                    merged += 1
+        self._joined = set()
+        merged = self._join_days() + self._join_twins(self._bridges, lambda a, b: not M.clash(a, b)) \
+            + self._join_same_day(among)
+        while self._joined:
+            if self.http.stop.is_set():
+                raise Cancelled()
+            changed, self._joined = self._joined, set()
+            merged += self._join_days()
+            merged += self._join_same_day(changed | self._joined)
         if merged:
-            rep.log(f"Merged {merged} entries kept twice under the same name.")
+            rep.log(f"Merged {merged:,} entries kept twice.")
+
+    def _join_same_day(self, among: set[int] | None = None) -> int:
+        """Entries of one day whose names, titles, places and dates agree ("Martyr", "Venerable-martyr"
+        and "Virgin-martyr Anastasia the Roman") become one entry, and so do the only two of a name on a
+        day, from different calendars. Not two saints that a calendar lists side by side, and never two
+        different Wikidata items. Only on the days of the entries `among`, if given."""
+        merged, collected = 0, self._collected()
+        for (m, d), day in self._day_index().items():
+            if among is not None and not any(c["id"] in among for c in day):
+                continue
+            ids = list(dict.fromkeys(c["id"] for c in day if c["kind"] in ("saint", "group") and c["id"] not in collected))
+            entries = {sid: self._who(sid) for sid in ids}
+            fits = {(a, b): M.fit(entries[a], entries[b], only=True) for i, a in enumerate(ids) for b in ids[i + 1:]}
+            while True:
+                gone = kept = None
+                for f, a, b in sorted((-f, *ab) for ab, f in fits.items() if f is not None):
+                    x, y, twice = entries[a], entries[b], self._both_orthocal(a, b, m, d)
+                    if self._saint_and_group(a, b):
+                        continue
+                    if (((M.fit(x, y) or 0) >= M.SURE or -f >= M.SURE + 2) and (M.plainly(x, y) or not twice)) \
+                            or (not twice and M.alone_of_name(a, b, entries)):
+                        gone = self._join(a, b)
+                    if gone is not None:
+                        kept = a if gone == b else b
+                        break
+                if gone is None:
+                    break
+                del entries[gone]
+                entries[kept] = self._who(kept)
+                fits = {ab: M.fit(entries[ab[0]], entries[ab[1]], only=True) if kept in ab else f
+                        for ab, f in fits.items() if gone not in ab}
+                merged += 1
+            angels = {c["id"]: c["name"] for c in day if c["kind"] == "angel"}
+            for a, b in combinations(angels, 2):
+                if a in angels and b in angels and M.same_angels(angels[a], angels[b]) \
+                        and (gone := self._merge(a, b)) is not None:
+                    del angels[gone]
+                    merged += 1
+        self.db.commit()
         return merged
+
+    def _both_orthocal(self, a: int, b: int, m: int, d: int) -> bool:
+        return all(any((mm, dd) == (m, d) for mm, dd, _t in self.db.src_days(x, "orthocal")) for x in (a, b))
+
+    def _saint_and_group(self, a: int, b: int) -> bool:
+        """Does orthocal have both a saint and, on another day, a group he is in ('Juvenaly', 'Juvenaly and
+        Peter the Aleut')?"""
+        x, y = self._who(a), self._who(b)
+        return x.kind != y.kind and not any(w.led or w.loose for w in (x, y) if w.kind == "group") \
+            and all(self.db.src_days(sid, "orthocal") for sid in (a, b))
+
+    def _join(self, a: int, b: int) -> int | None:
+        """Make two entries one, unless a calendar lists both on a day or something it says of them
+        makes them two people. Returns the entry that is no more."""
+        if a == b or M.clash(self._who(a), self._who(b)) or self._listed_together(a, b):
+            return None
+        # a saint only Wikidata has is there because no calendar's seemed to be the same: its dates count
+        if (M.years_apart(self._who(a), self._who(b)) or 0) > 100 \
+                and any((self.db.get_saint(x) or {}).get("sources") == "|wikidata|" for x in (a, b)):
+            return None
+        return self._merge(a, b)
+
+    def _merge(self, a: int, b: int) -> int | None:
+        """Make two entries one (unless Wikidata has an item for each); returns the one that is no more."""
+        x, y = self.db.get_saint(a), self.db.get_saint(b)
+        if not x or not y or (x["qid"] and y["qid"] and x["qid"] != y["qid"] and not self.anew):
+            return None
+        keep, drop = sorted((x, y), key=lambda s: ("|orthocal|" not in s["sources"], not s["qid"], s["id"]))
+        self.db.merge_into(keep["id"], drop["id"])
+        self._note(keep["id"], self._book.pop(drop["id"], None))
+        self._joined.add(keep["id"])
+        return drop["id"]
+
+    def _listed_together(self, a: int, b: int) -> bool:
+        """Does a calendar list both entries on one day (orthocal, which joins two, may)?"""
+        days = [{(src, m, d) for src in ("azbyka", "ispovednik", "wikical") for m, d, _t in self.db.src_days(x, src)}
+                for x in (a, b)]
+        return bool(days[0] & days[1])
+
+    def _join_twins(self, twins: list[tuple[int, int]], same: Callable[[M.Who, M.Who], bool]) -> int:
+        """Join the pairs of entries that prove to be one saint on two days."""
+        gone: dict[int, int] = {}
+        for a, b in twins:
+            while a in gone:
+                a = gone[a]
+            while b in gone:
+                b = gone[b]
+            if a != b and same(self._who(a), self._who(b)):
+                drop = self._join(a, b)
+                if drop is not None:
+                    gone[drop] = b if drop == a else a
+        return len(gone)
 
     def _stage_calendar(self, rep: Report, trads) -> None:
         rep.stage("Calendar of saints (orthocal)")
@@ -519,6 +685,12 @@ class Syncer:
                             n += 1
         self.db.commit()
         rep.log(f"Calendar: {n} commemorations read from orthocal")
+
+    def _assign_day(self, lines: dict, day: list[dict], filed: dict) -> tuple[dict, list[tuple[int, int]]]:
+        """Which entries kept on a day the commemorations of another calendar's day name (`filed`:
+        those already known), and the entries that turn out to be one saint."""
+        entries = {c["id"]: self._who(c["id"]) for c in day if c["kind"] in ("saint", "group")}
+        return M.assign({k: w for k, w in lines.items() if w.kind in ("saint", "group")}, entries, filed)
 
     def _match_on_day(self, title: str, cands: list[dict]) -> int | None:
         """Find the entry among `cands` (same church date) that names the same
@@ -631,8 +803,22 @@ class Syncer:
         idx = self._day_index()
         by_slug: dict[str, int] = {}
         with self.db.lock:
-            for r in self.db.con.execute("SELECT id, az_slug FROM saints WHERE az_slug!=''").fetchall():
-                by_slug[r["az_slug"]] = r["id"]
+            for r in self.db.con.execute("SELECT id, key, az_slug FROM saints WHERE az_slug!='' "
+                                         "AND kind IN ('saint','group')").fetchall():
+                if r["az_slug"] not in by_slug or r["key"] == f"az:{r['az_slug']}":
+                    by_slug[r["az_slug"]] = r["id"]
+
+        def on_page(e: dict, who: M.Who) -> int | None:
+            """The entry known by the line's Azbuka page (not that of Marinus for 'Marinus and Asterius')."""
+            sid = by_slug.get(e.get("slug") or "-")
+            if sid is None or M.other_company(who, self._who(sid)):
+                return None
+            kinds = [x.kind in ("saint", "group") for x in (who, self._who(sid))]
+            if kinds[0] != kinds[1] or (all(kinds) and not M.same_kind(who, self._who(sid))):
+                return None                         # (nor is the miracle of a saint the saint)
+            return sid
+
+        twins: list[tuple[int, int]] = []
         matched = added = 0
         for i, d in enumerate(dates):
             rep.progress(i, len(dates), d.strftime("%b %d"))
@@ -642,21 +828,42 @@ class Syncer:
                 rep.log(f"Azbuka {d.isoformat()}: {e}")
                 self._failures += 1
                 continue
+            day = (d.month, d.day)
+            lines = []
             for e in ru.parse_widget(data.get("presentations", ""), data.get("imgs") or []):
                 kind = ru.kind_of(e)
                 english = ru.offline_english(e, kind)
-                if not english:
-                    continue
+                if kind == "feast" and _AROUND_FEAST.match(english):
+                    e = {**e, "slug": ""}           # its page is the feast's: 'Forefeast' and 'Afterfeast' are two
+                if english:
+                    lines.append((e, kind, english, _ru_who(e, kind, english)))
+            whos = {n: x[3] for n, x in enumerate(lines)}
+            filed: dict[int, int] = {}
+            paged: dict[int, int] = {}
+            for n, (e, _kind, _english, _w) in enumerate(lines):
+                # filed on an earlier build, or known by its Azbuka page (another feast date)?
+                sid = self.db.src_title("azbyka", *day, e["ru"])
+                if sid is not None:
+                    filed[n] = sid
+                elif (known := on_page(e, whos[n])) is not None:
+                    paged[n] = known
+            got, bridges = self._assign_day(whos, idx.get(day, []), filed)
+            filed.update(got)
+            twins += bridges
+            for n, sid in paged.items():
+                if n in filed and filed[n] != sid:
+                    twins.append((sid, filed[n]))           # the day's entry is that saint's too
+                filed[n] = sid
+            for n, (e, kind, english, who) in enumerate(lines):
                 ru_fields = {"ru_text": e["ru"], "ru_nominative": e.get("ru_nominative", ""),
                              "az_slug": e.get("slug", ""), "ru_en": english}
                 occ = occasion_of(e["ru"])
-                # filed on an earlier build, or known by its Azbuka page (another feast date)?
-                sid = self.db.src_title("azbyka", d.month, d.day, e["ru"])
-                if sid is None and e.get("slug"):
-                    sid = by_slug.get(e["slug"])
-                if sid is None and kind in ("saint", "group"):
-                    cands = [c for c in idx.get((d.month, d.day), []) if c["kind"] == kind]
-                    sid = self._match_on_day(english, cands)
+                sid = filed.get(n)
+                if sid is None:
+                    sid = on_page(e, who)
+                if sid is None and kind == "feast":     # the same feast of the day in orthocal
+                    sid = next((c["id"] for c in idx.get(day, []) if c["kind"] == kind
+                                and H.dedupe_key(c["name"]) == H.dedupe_key(english)), None)
                 if sid is not None:
                     s = self.db.get_saint(sid) or {}
                     upd = {k: v for k, v in ru_fields.items() if v and not s.get(k)}
@@ -667,9 +874,9 @@ class Syncer:
                     if (s.get("ru_en") and s["ru_en"] != english and not s.get("ru_mt")
                             and (kind in ("feast", "icon") or not relics or _relics_day(s.get("ru_text")))):
                         upd["ru_en"] = english          # the glossary improves from version to version
-                        if russian_only(s.get("sources")) and s.get("name") == s["ru_en"]:
-                            upd["name"], upd["core"] = english, H.core_name(english)   # named by the glossary
-                    if s.get("century") is None and e["century"] is not None:
+                        if russian_only(s.get("sources")) and s.get("name") in (s["ru_en"], _named(s["ru_en"], kind)):
+                            upd["name"], upd["core"] = _named(english, kind), H.core_name(english)  # by the glossary
+                    if s.get("century") is None and e["century"] is not None and not relics:
                         upd["century"], upd["century_src"] = e["century"], "azbyka"
                     if s.get("year_hint") is None and e.get("year") and kind == "saint" and not occ:
                         upd["year_hint"] = e["year"]
@@ -682,14 +889,18 @@ class Syncer:
                     cnt = H.country_from_name(english)
                     gender = ru.gender_of(e, kind)
                     title = ru.title_of(e["ru"])[0]
+                    cent = None if _relics_day(e["ru"]) else e["century"]
                     key = ("az:" + e["slug"]) if e.get("slug") else ("az:" + (H.dedupe_key(english) or english.lower()))
+                    if e.get("slug") in by_slug or (key in keys and kind in ("saint", "group") and not M.one_saint(
+                            who, self._who(keys[key]))):    # the page of one it names is another entry's
+                        key += f"#{d.month}-{d.day}"
                     if key in keys:
                         sid = keys[key]
                     else:
                         fields = {
-                            "key": key, "name": english, "core": H.core_name(english), "kind": kind,
+                            "key": key, "name": _named(english, kind), "core": H.core_name(english), "kind": kind,
                             "gender": gender, "gender_src": "russian title",
-                            "century": e["century"], "century_src": "azbyka" if e["century"] is not None else "",
+                            "century": cent, "century_src": "azbyka" if cent is not None else "",
                             "year_hint": e.get("year") if kind == "saint" and not occ else None,
                             "country": cnt[0] if cnt else "Unknown", "country_src": "name" if cnt else "",
                             "place": cnt[1] if cnt else "",
@@ -701,14 +912,17 @@ class Syncer:
                         added += 1
                     self.db.add_feast(sid, d.month, d.day, occ, "azbyka", commit=False)
                     idx.setdefault((d.month, d.day), []).append(
-                        {"id": sid, "key": key, "name": english, "core": H.core_name(english), "kind": kind,
-                         "az_slug": e.get("slug", "")})
-                if e.get("slug"):
-                    by_slug[e["slug"]] = sid
+                        {"id": sid, "key": key, "name": _named(english, kind), "core": H.core_name(english),
+                         "kind": kind, "az_slug": e.get("slug", "")})
+                if e.get("slug") and kind in ("saint", "group"):
+                    by_slug.setdefault(e["slug"], sid)
                 self.db.put_src_title("azbyka", d.month, d.day, e["ru"], sid)
+                self._note(sid, who)
+                self._note(sid, self._line_who("azbyka", e["ru"]))      # (the page may call him by another name)
             if i % 10 == 0:
                 self.db.commit()
         self.db.commit()
+        self._join_twins(twins, lambda a, b: not M.clash(a, b))
         rep.progress(len(dates), len(dates), "")
         rep.log(f"Azbuka Very: {matched} matched to known saints, {added} new saints added")
 
@@ -792,16 +1006,23 @@ class Syncer:
                 if (m, d) not in picks:
                     picks[(m, d)] = self._isp_russian_day(by_day.get((m, d), []), idx.get((m, d), []), by_isp)
                 sid = picks[(m, d)].get(e["id"])
+                if sid is not None and M.among_others(_ru_who(e, kind, english), self._who(sid)):
+                    sid = None                  # the elders of Optina are not Ambrose of Optina
             if sid is None and english and kind in ("saint", "group"):
                 # by the English names, among the saints whose Russian name nobody gave
                 sid = self._isp_english(english, [c for c in idx.get((m, d), [])
                                                   if c["kind"] in ("saint", "group") and not c.get("ru_text")])
+                if sid is not None and M.clash(_ru_who(e, kind, english), self._who(sid)):
+                    sid = None                  # Constantine of Constantinople is not Constantine III
             if sid is None and kind in ("saint", "group"):
                 # the same saint on another day: the other calendars keep them there
                 today = {c["id"] for c in idx.get((m, d), [])}
                 first = IS.caps(e["ru"])[:1]
                 if first:
                     sid = IS.same_elsewhere(e, [c for c in pool.get(first[0], []) if c["id"] not in today])
+                line = _ru_who(e, kind, english)
+                if sid is not None and (M.other_times(line, self._who(sid)) or M.among_others(line, self._who(sid))):
+                    sid = None
             if sid is None and english and kind in ("feast", "icon"):
                 want = f"{kind}:{H.dedupe_key(english)}"
                 sid = next((c["id"] for c in cands if c["key"].split("#")[0] == want or c["name"] == english), None)
@@ -821,7 +1042,7 @@ class Syncer:
                       and not s.get("ru_mt") and s.get("name") == s.get("ru_en") and s.get("ru_text") == e["ru"]):
                     # named by the glossary, which improves from version to version (by its own row)
                     upd.update(ru_en=english, name=english, core=H.core_name(english))
-                if s.get("century") is None and e["century"] is not None:
+                if s.get("century") is None and e["century"] is not None and not _relics_day(e["ru"]):
                     upd["century"], upd["century_src"] = e["century"], "ispovednik"
                 if s.get("year_hint") is None and e.get("year") and kind == "saint" and not occ:
                     upd["year_hint"] = e["year"]
@@ -864,6 +1085,7 @@ class Syncer:
                 continue
             by_isp.setdefault(e["id"], sid)
             self.db.put_src_title("ispovednik", m, d, e["id"], sid)
+            self._note(sid, _ru_who(e, kind, english))
             if i % 100 == 0:
                 self.db.commit()
         self.db.commit()
@@ -895,7 +1117,8 @@ class Syncer:
             if e["id"] in by_isp or self.db.src_title("ispovednik", e["month"], e["day"], e["id"]):
                 continue
             kind = IS.kind_of(e)
-            pairs.append((e, [c for c in day
+            # (a line of Azbuka Very that names two saints is kept with the first)
+            pairs.append((e, [c if c["kind"] != "saint" else {**c, "ru_text": M.of_first(c["ru_text"])} for c in day
                               if c.get("ru_text") and (c["kind"] == kind or {c["kind"], kind} <= people)]))
         return IS.assign_russian(pairs)
 
@@ -918,80 +1141,133 @@ class Syncer:
                 rep.log(f"Could not resolve all Wikipedia links: {e}")
         keys, by_first = self._indexes()
         idx = self._day_index()
-        by_qid: dict[str, int] = {}
-        by_link: dict[str, int] = {}
-        with self.db.lock:
-            for r in self.db.con.execute("SELECT id, qid, qid_hint, sitelinks FROM saints").fetchall():
-                for q in (r["qid"], r["qid_hint"]):
-                    if q:
-                        by_qid.setdefault(q, r["id"])
-                en = (loads(r["sitelinks"] or "{}", {}) or {}).get("enwiki")
-                if en:
-                    by_link.setdefault(_norm_title(en), r["id"])
-        matched = added = 0
-        for i, (m, d, e) in enumerate(entries):
-            if i % 100 == 0:
-                if self.http.stop.is_set():
-                    raise Cancelled()
-                rep.progress(i, len(entries), f"{W.MONTHS[m - 1][:3]} {d}")
-            title = e.title
-            kind = H.classify_kind(title)
-            occ = occasion_of(title)
-            qid = qids.get(e.link, "") if e.link else ""
-            sid = self.db.src_title("wikical", m, d, e.text)
-            if sid is None:
-                linked = (by_qid.get(qid) if qid else None) or (by_link.get(_norm_title(e.link)) if e.link else None)
-                if linked and not self._same_first_name(title, linked):
-                    linked = None                  # an article about several saints (e.g. Cyril and Methodius)
-                same_day = None
-                if kind in ("saint", "group"):
-                    cands = [c for c in idx.get((m, d), []) if c["kind"] == kind]
-                    same_day = self._match_on_day(title, cands)
-                # the name on this day wins over a link; true duplicates are joined later by Wikidata id
-                sid = same_day or linked
-            if sid is None and kind in ("saint", "group") and occ:
-                key = H.dedupe_key(title)           # relics/repose of a saint kept on another day
-                if len(key.split()) >= 2:
-                    sid = self._find_same_person(key, kind, keys, by_first)
-            if sid is None and kind not in ("saint", "group"):
-                want = f"{kind}:{H.dedupe_key(title)}"
-                names = {H.display_name(title)}
-                for c in idx.get((m, d), []):
-                    if c["kind"] == kind and (c["key"].split("#")[0] == want or c["name"] in names):
-                        sid = c["id"]
-                        break
-            if sid is None:
-                sid = self._insert_wikical(m, d, e, kind, occ, qid, keys)
-                added += 1
-                s = self.db.get_saint(sid) or {}
-                idx.setdefault((m, d), []).append({"id": sid, "key": s.get("key", ""), "name": s.get("name", ""),
-                                                   "core": s.get("core", ""), "kind": kind, "az_slug": ""})
-            else:
-                self._merge_wikical(sid, e, kind, qid)
-                matched += 1
-            if qid:
-                by_qid.setdefault(qid, sid)
-            if e.link:
-                by_link.setdefault(_norm_title(e.link), sid)
-            self.db.add_feast(sid, m, d, occ, "wikical", commit=False)
-            self.db.add_story(sid, "wikical", f"{m:02d}-{d:02d} {e.text[:160]}", self._wikical_html(m, d, e),
-                              commit=False)
-            self.db.put_src_title("wikical", m, d, e.text, sid)
-            self._facts_from_text(sid, title, " ".join([e.text, *e.notes]))
-            if i % 300 == 0:
-                self.db.commit()
-        self.db.commit()
+        by_qid, by_link = self._by_article()
+        collected = self._collected()
+        by_day: dict[tuple[int, int], list] = {}
+        for m, d, e in entries:
+            by_day.setdefault((m, d), []).append(e)
+        matched = added = done = 0
+        for (m, d), lines in by_day.items():
+            if self.http.stop.is_set():
+                raise Cancelled()
+            rep.progress(done, len(entries), f"{W.MONTHS[m - 1][:3]} {d}")
+            known = [qids.get(e.link, "") if e.link else "" for e in lines]
+            whos = {n: _wc_who(e.text, (known[n], _norm_title(e.link)), e.members) for n, e in enumerate(lines)}
+            filed = {}
+            for n, e in enumerate(lines):
+                sid = self.db.src_title("wikical", m, d, e.text)
+                if sid is not None:
+                    filed[n] = sid
+            # the names of the day first, all together
+            got, pairs = self._assign_day(whos, idx.get((m, d), []), filed)
+            filed.update(got)
+            self._bridges += pairs
+            for n, e in enumerate(lines):
+                title, kind, qid = e.title, H.classify_kind(e.title), known[n]
+                occ = occasion_of(title)
+                sid = filed.get(n)
+                if whos[n].kind in ("saint", "group"):
+                    if kind != "memorial":
+                        self._said.append((m, d, e.text, title, whos[n]))
+                    if sid is None:         # kept on another day (an article may be about several), or his relics
+                        there = self._linked(e, qid, whos[n], by_qid, by_link, collected)
+                        if there is None or there in filed.values() or not M.same_article(whos[n], self._who(there)):
+                            there = self._find_same_person(title, m, d, whos[n], by_first)
+                        sid = there if there not in filed.values() else None
+                if sid is None and kind not in ("saint", "group"):
+                    want = f"{kind}:{H.dedupe_key(title)}"
+                    names = {H.display_name(title)}
+                    for c in idx.get((m, d), []):
+                        if c["kind"] == kind and (c["key"].split("#")[0] == want or c["name"] in names):
+                            sid = c["id"]
+                            break
+                    else:       # kept on several days ('Afterfeast of the Theophany'); not another year's earthquake
+                        sid = keys.get(f"wc:{want}")
+                        if sid is not None and (M.years_apart(whos[n], self._who(sid)) or title.startswith("Icons ")):
+                            sid = None
+                if sid is None:
+                    sid = self._insert_wikical(m, d, e, kind, occ, qid, keys)
+                    added += 1
+                    s = self.db.get_saint(sid) or {}
+                    idx.setdefault((m, d), []).append({"id": sid, "key": s.get("key", ""), "name": s.get("name", ""),
+                                                       "core": s.get("core", ""), "kind": kind, "az_slug": ""})
+                    if kind in ("saint", "group"):
+                        self._index_name(by_first, s.get("key", ""), s.get("name", ""), sid)
+                else:
+                    self._merge_wikical(sid, e, kind, qid)
+                    matched += 1
+                    if whos[n].kind in ("saint", "group"):
+                        self._index_name(by_first, "", title, sid)
+                filed[n] = sid
+                if qid:
+                    by_qid.setdefault(qid, sid)
+                if e.link:
+                    by_link.setdefault(_norm_title(e.link), sid)
+                self.db.add_feast(sid, m, d, occ, "wikical", commit=False)
+                self.db.add_story(sid, "wikical", f"{m:02d}-{d:02d} {e.text[:160]}", self._wikical_html(m, d, e),
+                                  commit=False)
+                self.db.put_src_title("wikical", m, d, e.text, sid)
+                self._note(sid, whos[n])
+                self._facts_from_text(sid, title, " ".join([e.text, *e.notes]))
+            done += len(lines)
+            self.db.commit()
         rep.progress(len(entries), len(entries), "")
         rep.log(f"Wikipedia calendar: {len(entries):,} commemorations \u2014 {matched:,} matched to known "
                 f"entries, {added:,} new")
 
-    def _same_first_name(self, title: str, sid: int) -> bool:
-        s = self.db.get_saint(sid)
-        if not s:
-            return False
-        a = _name_parts(title)[0]
-        b = _name_parts(s["core"] or s["name"])[0]
-        return bool(a and b and _names_similar(a, b))
+    def _by_article(self) -> tuple[dict[str, int], dict[str, int]]:
+        """The entries by their Wikidata item, and by their English Wikipedia article."""
+        by_qid: dict[str, int] = {}
+        by_link: dict[str, int] = {}
+        with self.db.lock:
+            rows = self.db.con.execute("SELECT id, qid, qid_hint, sitelinks FROM saints").fetchall()
+        for r in rows:
+            for q in (r["qid"], r["qid_hint"]):
+                if q:
+                    by_qid.setdefault(q, r["id"])
+            en = (loads(r["sitelinks"] or "{}", {}) or {}).get("enwiki")
+            if en:
+                by_link.setdefault(_norm_title(en), r["id"])
+        return by_qid, by_link
+
+    def _linked(self, e, qid: str, who: M.Who, by_qid: dict, by_link: dict, collected: set[int]) -> int | None:
+        """The entry that the article a line of Wikipedia's calendar links to is about."""
+        sid = by_qid.get(qid) if qid else None
+        if sid is None and e.link:
+            sid = by_link.get(_norm_title(e.link))
+        if sid in collected and self._mislinked(who, sid):
+            return None
+        return sid
+
+    def _mislinked(self, who: M.Who, sid: int) -> bool:
+        """Does a calendar's page link a saint to the article of a namesake that only a collection has?"""
+        other = self._who(sid)
+        return M.clash(who, other, day=False) or M.bishop_and_martyr(who, other)
+
+    def _join_days(self) -> int:
+        """Join the entries of one saint kept on several days: of the same article, or of the same name."""
+        articles: dict[str, set[int]] = {}
+        for sid, who in self._book.items():
+            for x in who.links if who.kind in ("saint", "group") else ():
+                articles.setdefault(x, set()).add(sid)
+        linked = {ab for ids in articles.values() for ab in combinations(sorted(ids), 2)}
+        collected = self._collected()
+        linked = [(a, b) for a, b in sorted(linked)
+                  if not {a, b} & collected or not M.bishop_and_martyr(self._who(a), self._who(b))]
+        _keys, by_first = self._indexes()
+        with self.db.lock:
+            at = {tuple(r)[:3]: r["saint_id"] for r in self.db.con.execute(
+                "SELECT month, day, title, saint_id FROM src_titles WHERE source='wikical'")}
+            people = self.db.con.execute("SELECT s.id, s.name, f.month, f.day FROM saints s JOIN feasts f ON f.saint_id=s.id "
+                                         "WHERE s.kind IN ('saint','group') GROUP BY s.id").fetchall()
+        said = [(at.get((m, d, text)), title, m, d, who) for m, d, text, title, who in self._said]
+        said += [(r["id"], r["name"], r["month"], r["day"], self._who(r["id"])) for r in people]
+        named = {}
+        for sid, title, m, d, who in said:
+            other = self._find_same_person(title, m, d, who, by_first, but=sid)
+            if not {None, *collected} & {sid, other}:
+                named[sid, other] = None
+        return self._join_twins(linked, M.same_article) + self._join_twins(list(named), M.told_alike)
 
     def _insert_wikical(self, m: int, d: int, e, kind: str, occ: str, qid: str, keys: dict) -> int:
         title = e.title
@@ -1023,7 +1299,7 @@ class Syncer:
             "place": cnt[1] if cnt else "",
             "categories": cats_to_str(cats), "sources": "|wikical|",
             "sitelinks": self._wc_links(e),
-            "qid_hint": qid,
+            "qid_hint": qid, "members": " | ".join(e.members),
         }
         sid = self.db.insert_saint(fields)
         keys[key] = sid
@@ -1036,6 +1312,9 @@ class Syncer:
         upd: dict = {}
         if "|wikical|" not in s["sources"]:
             upd["sources"] = s["sources"] + "wikical|"
+        told = [x for x in (s["members"] or "").split(" | ") if x]
+        if any(x not in told for x in e.members):
+            upd["members"] = " | ".join(dict.fromkeys([*told, *e.members]))
         if (e.link or e.foreign) and s["sitelinks"] in ("", "{}"):
             upd["sitelinks"] = self._wc_links(e)
         if qid and not s["qid"] and not s["qid_hint"]:
@@ -1055,15 +1334,15 @@ class Syncer:
             self.db.update_saint(sid, upd, commit=False)
 
     # ------------------------------------------------------------ wikidata
-    def _stage_wikidata(self, rep: Report) -> None:
-        """The Eastern Orthodox saints Wikidata gives a feast day, that no calendar here has."""
+    def _stage_wikidata(self, rep: Report) -> set[int]:
+        """The Eastern Orthodox saints Wikidata gives a feast day, that no calendar here has: the new ones."""
         rep.stage("Saints from Wikidata")
         try:
             items = WD.fetch(self.http, lambda d, t: rep.progress(d, t, "queries"))
         except NetError as e:
             rep.log(f"Wikidata saints: {e}")
             self._failures += 1
-            return
+            return set()
         found = []
         for it in items.values():
             if WD.orthodox(it):
@@ -1071,9 +1350,12 @@ class Syncer:
                 if days and named:
                     found.append((it, days, *named))
         keys, _ = self._indexes()
-        idx = self._day_index()
-        known = self._known_saints()
-        added = present = 0
+        # those an earlier build added come in their turn, as they did then: a name is as rare as it was
+        later = {keys[k] for it, *_ in found if (k := f"wd:{it['qid']}") in keys} | self._collected()
+        idx = {day: [c for c in cands if c["id"] not in later] for day, cands in self._day_index().items()}
+        known = self._known_saints(later)
+        new: set[int] = set()
+        present = 0
         for n, (it, days, name, kind) in enumerate(found):
             rep.progress(n, len(found), "")
             key = f"wd:{it['qid']}"
@@ -1084,21 +1366,21 @@ class Syncer:
                     continue
                 sid = self._insert_wikidata(it, name, kind, key)
                 keys[key] = sid
-                added += 1
-                # known from now on: Wikidata has some saints twice
-                known["qids"].add(it["qid"])
-                if it["enwiki"]:
-                    known["links"].add(_norm_title(it["enwiki"]))
-                for t in _name_words(name):
-                    known["by_tok"].setdefault(t, set()).add(sid)
-                members = _members(name)
-                for t in members:
-                    known["by_stem"].setdefault(t[:5], set()).add(sid)
-                known["info"][sid] = (H.core_name(name), WD.century(it), members)
-                if _core_key(name):
-                    known["cores"].add(_core_key(name))
+                new.add(sid)
             else:
                 present += 1
+            # known from now on: Wikidata has some saints twice
+            known["qids"].add(it["qid"])
+            if it["enwiki"]:
+                known["links"].add(_norm_title(it["enwiki"]))
+            for t in _name_words(name):
+                known["by_tok"].setdefault(t, set()).add(sid)
+            members = _members(name)
+            for t in members:
+                known["by_stem"].setdefault(t[:5], set()).add(sid)
+            known["info"][sid] = (H.core_name(name), WD.century(it), members)
+            if _core_key(name):
+                known["cores"].add(_core_key(name))
             for m, d in days:
                 self.db.add_feast(sid, m, d, "", "wikidata", commit=False)
                 idx.setdefault((m, d), []).append({"id": sid, "key": key, "name": name, "core": H.core_name(name),
@@ -1108,11 +1390,13 @@ class Syncer:
         self.db.commit()
         rep.progress(len(found), len(found), "")
         rep.log(f"Wikidata: {len(found):,} Eastern Orthodox saints with a feast day — {present:,} known, "
-                f"{added:,} new saints added")
+                f"{len(new):,} new saints added")
+        return new
 
-    def _known_saints(self) -> dict:
+    def _known_saints(self, later: set[int]) -> dict:
         """What the directory already has, to tell a Wikidata saint from one it knows: Wikidata ids,
-        English Wikipedia articles, and the saints by the words of their English names."""
+        English Wikipedia articles, and the saints (but those that come `later`) by the words of their
+        English names."""
         qids: set[str] = set()
         links: set[str] = set()
         by_tok: dict[str, set[int]] = {}
@@ -1128,13 +1412,15 @@ class Syncer:
             en = (loads(r["sitelinks"] or "{}", {}) or {}).get("enwiki")
             if en:
                 links.add(_norm_title(en))
+            cores.update(k for k in (_core_key(r["name"]), _core_key(r["wikilabel"])) if k)
+            if r["id"] in later:
+                continue
             for t in _name_words(r["name"], r["core"], r["aliases"], r["wikilabel"], r["ru_en"]):
                 by_tok.setdefault(t, set()).add(r["id"])
             members = _members(f"{r['name']} {r['wikilabel'] or ''}")
             for t in members:
                 by_stem.setdefault(t[:5], set()).add(r["id"])
             info[r["id"]] = (r["core"] or r["name"], r["century"], members)
-            cores.update(k for k in (_core_key(r["name"]), _core_key(r["wikilabel"])) if k)
             if _GREAT_MARTYR.search(r["name"]):
                 first = _name_parts(r["core"] or r["name"])[0]
                 if first:
@@ -1194,11 +1480,13 @@ class Syncer:
         # gives the civil date
         exact = {WD.shift_day(m_d, k) for m_d in it["feasts"] | set(days)
                  for k in (0, -S.JULIAN_OFFSET, S.JULIAN_OFFSET)}
-        cent = WD.century(it)
+        cent, year = WD.century(it), it["died"] or it["born"] or 0
         cats = set(H.categories_for(name, kind))
         near = {WD.shift_day(m_d, k) for m_d in exact for k in (-1, 0, 1)}
         for day in sorted(near):
-            cands = [c for c in idx.get(day, []) if c["kind"] in kinds]
+            # (Nicholas the Deacon, martyred in 1463, is not a martyr of 1938)
+            cands = [c for c in idx.get(day, []) if c["kind"] in kinds
+                     and not (year >= 1800 and M.lived_before(self._who(c["id"]), year - 150))]
             if not cands:
                 continue
             for nm in (names if bare else [n for n, (_, os_) in zip(names, all_parts) if os_]):
@@ -1301,6 +1589,77 @@ class Syncer:
         }
         return self.db.insert_saint(fields)
 
+    def _collected(self) -> set[int]:
+        """The entries that only a collection of saints has (addenda.py)."""
+        with self.db.lock:
+            return {r[0] for r in self.db.con.execute(f"SELECT id FROM saints WHERE sources IN ({COLLECTED})")}
+
+    def _stage_addenda(self, rep: Report) -> None:
+        """The saints that only a collection has: each gets an entry, or the one the directory has by
+        now for the same saint."""
+        rep.stage("Saints no calendar has")
+        keys, by_first = self._indexes()
+        collected, day = self._collected(), self._day_index()
+        items: dict[str, set[int]] = {}
+        with self.db.lock:
+            for r in self.db.con.execute("SELECT id, qid, qid_hint FROM saints WHERE kind!='group'"):
+                for q in {r["qid_hint"], r["qid"]} - {""}:
+                    items.setdefault(q, set()).add(r["id"])
+            told = {(r["source"], r["title"]): r["saint_id"] for r in self.db.con.execute(
+                f"SELECT source, title, saint_id FROM stories WHERE source IN ({SHORT_SQL})")}
+        added = 0
+        for a in ADDENDA:
+            kind = "group" if a.who == "g" else "saint"
+            who = M.who(a.name, kind, sex=SEXES[a.who], cats=a.kinds.split(", "))
+            who.dates = [M.century_span(a.century)] if a.century else []
+            sid, linked = keys.get(a.key) or told.get((a.source, a.id)), None
+            for other in items.get(a.item, set()) - {sid}:      # an entry with the same Wikidata item
+                if self._mislinked(who, other):
+                    self._unlink(self.db.get_saint(other))      # (a calendar page's link to the wrong article)
+                else:
+                    linked = other
+            sid = sid or linked or self._addendum_known(a, who, by_first, day, collected)
+            s = self.db.get_saint(sid) if sid else None
+            cats = a.kinds.split(", ")
+            if s is None:
+                sid = self._insert_addendum(a, cats)
+                added += 1
+            elif sid not in collected:              # a calendar has the saint by now
+                upd = {"categories": cats_to_str([*str_to_cats(s["categories"]), *cats])}
+                if f"|{a.source}|" not in s["sources"]:
+                    upd["sources"] = f"{s['sources']}{a.source}|"
+                for col, value in (("moves", a.moves), ("qid_hint", "" if s["qid"] else a.item)):
+                    if value and not s[col]:
+                        upd[col] = value
+                if s["century"] is None and a.century:
+                    upd |= {"century": a.century, "century_src": a.source}
+                self.db.update_saint(sid, upd, commit=False)
+            for m, d in a.fixed:
+                self.db.add_feast(sid, m, d, "", a.source, commit=False)
+            self.db.add_story(sid, a.source, a.id, f"<p>{escape(a.life)}</p>", commit=False, url=a.url)
+        self.db.commit()
+        rep.log(f"Cloud of Witnesses and hagioi: {len(ADDENDA)} saints that no calendar has, {added} of them added")
+
+    def _addendum_known(self, a: Addendum, who: M.Who, by_first: dict, day: dict, collected: set[int]) -> int | None:
+        """The entry a calendar (or Wikidata) gave this saint since the collections were compared."""
+        fits = {c["id"]: f for m_d in a.fixed for c in day.get(m_d, ())
+                if c["kind"] in ("saint", "group") and c["id"] not in collected
+                and (f := M.fit(who, self._who(c["id"]))) is not None}
+        sid = max(fits, key=fits.get) if fits else \
+            self._find_same_person(a.name, *(a.fixed or [(1, 1)])[0], who, by_first)
+        return None if sid in collected else sid
+
+    def _insert_addendum(self, a: Addendum, cats: list[str]) -> int:
+        return self.db.insert_saint({
+            "key": a.key, "name": H.display_name(a.name), "kind": "group" if a.who == "g" else "saint",
+            "core": H.core_name(re.sub(r"\b(?:Patriarch|Foremother) (?!of\b)", "", a.name)),
+            "gender": SEXES[a.who], "gender_src": a.source, "century": a.century,
+            "century_src": a.source if a.century else "", "country": a.country or "Unknown",
+            "country_src": a.source if a.country else "", "place": a.place, "categories": cats_to_str(cats),
+            "aliases": a.also, "moves": a.moves, "sources": f"|{a.source}|",
+            "qid_hint": a.item, "enrich_state": 0 if a.item else 2,         # (one without an item was looked for)
+        })
+
     @staticmethod
     def _wc_links(e) -> str:
         if e.link:
@@ -1311,9 +1670,10 @@ class Syncer:
 
     @staticmethod
     def _wikical_html(m: int, d: int, e) -> str:
-        import html as _h
-        parts = [f"<p><b>{W.MONTHS[m - 1]} {d}.</b> {_h.escape(e.text)}</p>"]
-        parts += [f"<p>{_h.escape(n)}</p>" for n in e.notes if n]
+        parts = [f"<p><b>{W.MONTHS[m - 1]} {d}.</b> {escape(e.text)}</p>"]
+        if e.members:
+            parts.append("<ul>" + "".join(f"<li>{escape(x)}</li>" for x in e.members) + "</ul>")
+        parts += [f"<p>{escape(n)}</p>" for n in e.notes if n]
         return "".join(parts)
 
     def polish_names(self, rep: Report) -> int:
@@ -1347,7 +1707,7 @@ class Syncer:
             clean = re.sub(r"\b(st|pr|prp|sv|sschmch|mch|ven)\.\s",
                            lambda m: {"st": "St ", "ven": "Venerable "}.get(m.group(1).lower(), ""), clean, flags=re.I)
             clean = clean[:1].upper() + clean[1:]
-            upd = {"ru_en": clean, "ru_mt": 1, "name": clean, "core": H.core_name(clean)}
+            upd = {"ru_en": clean, "ru_mt": 1, "name": H.without_occasion(clean), "core": H.core_name(clean)}
             self.db.update_saint(r["id"], upd, commit=False)
             done += 1
             if i % 25 == 0:
@@ -1622,17 +1982,43 @@ class Syncer:
             self._apply(sid, ent, places, labels)
         self.db.commit()
 
+    def _namesakes(self, a: int, b: int) -> bool:
+        """Do the calendars tell two entries that Wikidata has one item for apart? (A saint that only a
+        collection has was compared with all the others.)"""
+        if {a, b} & self._collected():
+            return True
+        x, y = self._who(a), self._who(b)
+        return M.clash(x, y, day=False) or M.other_times(x, y) or M.other_company(x, y) or self._listed_together(a, b)
+
+    def _unlink(self, s: dict) -> None:
+        """Take the Wikidata item of a namesake from an entry, and what it told."""
+        upd: dict = {"qid": "", "qid_hint": "", "sitelinks": "{}"}
+        if s["qid"]:
+            upd |= {"enrich_state": 2,
+                    **dict.fromkeys(("wikilabel", "description", "aliases", "born", "died", "image"), "")}
+        if s["century_src"] == "wikidata":
+            dates = self._who(s["id"]).dates
+            upd["century"], upd["century_src"] = (H.year_to_century(dates[0][1]), "calendar") if dates else (None, "")
+        if s["country_src"].startswith("wikidata"):
+            upd |= {"country": "Unknown", "country_src": "", "place": ""}
+        self.db.update_saint(s["id"], upd, commit=False)
+        self.db.drop_article(s["id"])
+
     def _apply(self, sid: int, ent: dict, places: dict, labels: dict) -> None:
         s = self.db.get_saint(sid)
         if not s:
             return
         qid = ent.get("id", "")
         other = self.db.saint_by_qid(qid, exclude=sid) if s["kind"] != "group" else None
-        if other:
-            keep, drop = (other["id"], sid) if ("|orthocal|" in other["sources"] or other["id"] < sid) else (sid, other["id"])
-            self.db.merge_into(keep, drop)
-            s = self.db.get_saint(keep)
-            sid = keep
+        if other and self._namesakes(sid, other["id"]):
+            # the item of someone of the same name: it is the saint's whose calendar links to it, or who had it first
+            if s["qid_hint"] != qid or other["qid_hint"] == qid:
+                self.db.update_saint(sid, {"qid_hint": "", "enrich_state": 2, "enriched_at": time.time()}, commit=False)
+                return
+            self._unlink(other)
+        elif other:
+            sid = other["id"] if self._merge(sid, other["id"]) == sid else sid
+            s = self.db.get_saint(sid)
             if not s:
                 return
         upd: dict = {"qid": qid, "enrich_state": 1, "enriched_at": time.time()}
